@@ -1,0 +1,62 @@
+# KELV Design & Asset Pack
+
+Single-source-of-truth visual system for remodelling `kelv` on the **DeepCool LM360** (`2.4"`, `320×240` pixel display, approx. `48.8 × 36.6 mm`).
+
+- **Visual direction:** **Split + Polish F + B Semantic Clean + Polished Graph**
+- **Color constraint:** Strict 1-bit (`#000000` / `#FFFFFF` -> `0x0000` / `0xFFFF` RGB565 LE, `153,600` bytes per frame)
+- **Type rule:** Hard `16 px` minimum across every in-panel label; `Bahnschrift` Condensed Bold (or DIN Condensed) thresholded to hard 1-bit edges; tabular digit slots so values never shift horizontally
+- **Target toolchain:** `x86_64-pc-windows-gnu`, `windows-sys`, zero runtime GUI/web dependencies
+
+---
+
+## Folder Contents
+
+| Path | Contents |
+|---|---|
+| [`tokens/kelv_tokens.rs`](tokens/kelv_tokens.rs) | Rust design tokens + compile-time geometry, slot, threshold, and Bayer invariants |
+| [`brand/`](brand) | Canonical Kelvin Aperture SVGs (`24×24` primary + `<24 px` small cut, `3.6`-unit clearspace cards, canonical lockups) |
+| [`icons/`](icons) | Transparent-background Windows tray PNGs (`16..256 px`, strictly 2 ARGB colors) + multi-size `kelv-tray-white.ico` / `kelv-tray-black.ico` + opaque 7-entry 1-bit `kelv-app.ico` (source copied to `assets/app.ico`) |
+| [`frames/`](frames) | 11 pixel-exact `320×240` test frames (`00-splash`..`10-graph` in `.png`, `.rgb565`, `.1bit`), `00-splash-sequence.png`, `contact-sheet.png`, and `SHA256SUMS` |
+| [`generate_assets.ps1`](generate_assets.ps1) | Native Windows generator (WPF `Bahnschrift` Condensed Bold + .NET) that rebuilds and verifies all `icons/` and `frames/` |
+
+---
+
+## Design Issues Resolved
+
+1. **Removed conflicting Gen-1 artifacts:** Archived/excluded the old `44 px` / `7 px` / sparkline / vernier / 32-bar-RAM / MSVC specs so only the revised Split system remains.
+2. **Fixed transparent tray icons + `.ico` packaging:** All `icons/kelv-tray-*.png` assets now use a transparent (`alpha = 0`) background with strictly 2 ARGB values (`0x00000000` + `#FFFFFF` or `#000000`), tight `0.5–1 px` margin, and crisp `16×16` needle tip legibility, bundled into `kelv-tray-white.ico` and `kelv-tray-black.ico` compatible with `build.rs`.
+3. **Unified canonical mark in SVG lockups:** Rebuilt `brand/kelv-logo-lockup-*.svg` using the exact `kelv-mark.svg` geometry (`r = 9.5`, `stroke = 3.6`, `butt` caps, tapered polygon needle, `3.4 × 3.4` square pivot) and added proper clearspace to `kelv-mark-on-*.svg`.
+4. **Differentiated `02-minimal`:** Cut load % and the RAM band completely so `02-minimal` uses full-height `160×240` split halves with `112 px` temperatures (`2` elements instead of `6`).
+5. **Fixed `100°C` squishing & Stale spine clearance:** Added natural-aspect 3-digit scale tokens (`TEMP_MAIN_3DIGIT = 76`, `TEMP_CRITICAL_3DIGIT = 68`, `TEMP_MINIMAL_3DIGIT = 88`, `STALE_TEMP_3DIGIT = 72`) and shifted Stale half centers `4 px` outward (`76` / `244`) so `100°C` clears the `16 px` central spine cleanly.
+6. **Per-component thermal thresholds:** Replaced the single `80/95°C` assumption with configurable per-sensor defaults matching `kelv` (`CPU 75/85°C`, `GPU 78/86°C`), named the offending sensor in `04-critical`, and kept RAM excluded from thermal alarms.
+7. **Added missing `Splash`, `No Signal` (partial & full), and `Graph` golden frames:**
+   - `00-splash` + `00-splash-sequence.png`: `96×96` canonical Kelvin Aperture + tracked `KELV` + `16 px` `STARTING` + chunky `8`-segment bar animated linearly across 9 equal phases (`0/8` → `8/8` over `SPLASH_HOLD_MS_DEFAULT = 2700 ms`, so `8/8` holds cleanly for one beat before switching to Main).
+   - `08-no-signal-partial`: preserves healthy sensors + RAM when one sensor is unavailable or disabled (`--no-cpu` / `--no-gpu`).
+   - `09-no-signal-full`: calm uninverted loss frame with `22 px` title and `16 px` action lines.
+   - `10-graph`: adds a `1 px` crossing halo on the dashed GPU trace and distinct endpoint markers (CPU solid disc vs GPU framed square) so coinciding values remain readable.
+8. **Fixed `05-calibration` swatch bug:** Filled the full `56×24 px` dither interiors inside `60×28 px` boxes with no `4 px` bottom gap.
+
+---
+
+## Implemented Wiring
+
+- **Splash (done):** `src/splash.rs` provides the KELV animated boot-hold splash (Kelvin Aperture, `KELV` wordmark, `STARTING`, 8-segment bar, nine equal phases over `SPLASH_HOLD_MS_DEFAULT = 2700 ms`). Step `5/8` is asserted byte-exact against `frames/00-splash.rgb565`, and `--dump-splash out.bmp [0..8]` renders any step without opening USB.
+- **Application icon (done):** `generate_assets.ps1` emits the 7-entry opaque 1-bit `icons/kelv-app.ico` (`16, 24, 32, 48, 64, 128, 256`), copied to `assets/app.ico` so `build.rs` embeds 7 `RT_ICON` resources as required by `scripts/package-release.ps1`.
+- **Identity (done):** `assets/app.manifest` uses `KELV.app`; `build.rs` and `scripts/package-release.ps1` use `KELV` / `KELV project` / `KELV - LM360 1-bit display monitor`; visible tray and CLI labels and runtime identifiers use KELV (`KELV_NO_CPU`, `KELV_NODEPLOY`, `%LOCALAPPDATA%\KELV`, `%TEMP%\KELV`, `KELV` task, `KELV-LM360` mutex, `kelv.exe`).
+
+## Deferred for Later Implementation Phase
+
+The following runtime/architecture items are intentionally left out of this design & asset pass and can be tackled when wiring the KELV dashboard into `src/`:
+
+- **Live dashboard renderer:** Switching `src/renderer.rs` from the earlier dashboard cards/rings/waves to the KELV split dashboard frames (`01-main` .. `10-graph`), the 16 px floor tokens, and the no-meter layout.
+- **OLED/LCD burn-in protection:** Handling `SHIFT` in `src/renderer.rs` without exposing 1 px seams on full-bleed Split halves or clipping the `8 px` Critical checker frame.
+- **CPU & GPU load % telemetry:** Extending `Snapshot` (`src/sensors.rs`) with `GetSystemTimes` CPU utilization and vendor GPU utilization (`nvapi64.dll`, `atiadlxx.dll`, `ControlLib.dll`).
+- **Tray view switching:** Adding Main / Minimal / Graph / Calibration mode selection and info/details exposure via `src/tray.rs` (since the LM360 has no physical buttons/touch).
+
+---
+
+## Regenerating & Checking
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\kelv-design\generate_assets.ps1
+```

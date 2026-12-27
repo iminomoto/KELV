@@ -1,0 +1,43 @@
+[package]
+name = "kelv"
+version = "0.5.0"
+edition = "2021"
+description = "Native Rust implementation for the DeepCool LM360 monitor"
+license = "MIT"
+readme = "README.md"
+publish = false
+
+[dependencies]
+# 0.59 uses prebuilt windows-targets import libraries, so the GNU Rust
+# toolchain links without requiring a separate MinGW dlltool installation.
+windows-sys = { version = "0.59.0", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Usb",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Networking_WinHttp",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_Security_WinTrust",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_Services",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+debug = false

@@ -2,20 +2,47 @@
 
 ## v0.5.0
 
-- Windows x64 release built with the GNU Rust toolchain
-  (`stable-x86_64-pc-windows-gnu`).
-- GUI subsystem, embedded icon/version/manifest (`requireAdministrator`).
-- CPU temperature via PawnIO with only the matching LGPL-2.1 module
-  (AMD Family 17h/19h/1Ah or Intel Family 6); GPU via one selected vendor
-  user-mode provider.
-- Release packages are **unsigned**. Windows SmartScreen or antivirus
-  software may warn about them.
+The first public release of **kelv** — a native Rust monitor for the
+DeepCool LM360 panel.
 
-Build a release zip and `SHA256SUMS.txt` with:
+### Highlights
+
+- **Windows x64 only**, built with the GNU Rust toolchain
+  (`stable-x86_64-pc-windows-gnu`, `rust-toolchain.toml`).
+- GUI subsystem, embedded icon, version information, and manifest
+  (`requireAdministrator`).
+- **1-bit, pixel-exact rendering** — 320×240 frames in RGB565, hard
+  black/white edges, 16 px minimum label size.
+- **Splash + dashboard frames** — Main, Minimal, Warning, Critical,
+  Calibration, Stale, Edge, No-signal (partial/full), and Graph.
+- **CPU temperature** via the signed external PawnIO driver, using only
+  the matching LGPL-2.1 module: AMD Family 17h/19h/1Ah (`AMDFamily17.bin`)
+  or Intel Family 6 (`IntelMSR.bin`). See [`../drivers/README.md`](../drivers/README.md).
+- **GPU temperature** via one selected vendor user-mode provider:
+  NVIDIA discrete (NVAPI), AMD discrete (ADL), Intel iGPU (IGCL), or
+  AMD iGPU. Vendor DLLs are not bundled and add no kernel driver or service.
+- **Tray app** with theme-aware icons, install to
+  `%LOCALAPPDATA%\KELV\app`, boot task, and clean uninstall.
+- **Diagnostics**: `--self-test` (read-only), `--benchmark`, `--dump-frame`,
+  and `--dump-splash`.
+
+### Honest status
+
+Release packages are **unsigned**. Windows SmartScreen or antivirus
+software may warn about them. Signing is not currently used; releases
+remain unsigned until a trusted signing method is adopted (see
+[`../ROADMAP.md`](../ROADMAP.md)).
+
+### Build a release
 
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File .\scripts\package-release.ps1
 ```
 
-CI runs on GitHub Actions (`windows-latest`): tests, clippy, and a release
-build. See [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
+This produces a zip and `SHA256SUMS.txt`. The packaging script checks the
+source tree, brand consistency, and the built exe before zipping.
+
+### CI
+
+GitHub Actions (`windows-latest`): tests, clippy with `-D warnings`, and
+a release build. See [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).

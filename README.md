@@ -1,45 +1,113 @@
 # kelv
 
-Native Rust implementation for the DeepCool LM360 monitor.
+### Temperatures, rendered in pure black & white — straight on your DeepCool LM360 panel.
 
-kelv streams CPU and GPU temperatures to a DeepCool LM360 panel and provides
-a Windows tray app. It is Windows x64 only.
+![kelv dashboard frames](kelv-design/frames/contact-sheet.png)
 
-## What it does
+`kelv` is a native Rust monitor for the **DeepCool LM360** (2.4″, 320×240).
+No web UI. No Electron. No extra kernel drivers. One small `kelv.exe` that
+streams CPU and GPU temperatures onto the panel in crisp **1-bit** — every
+frame is exactly black or white, so what you see is exactly what the panel
+shows.
 
-- Streams temperature readings to the LM360 panel.
-- Shows a tray app with system status.
-- CPU temperature (supported CPUs only): AMD Family 17h/19h/1Ah (SMN) and
-  Intel Family 6 (MSR), via the signed external PawnIO driver and only the
-  matching LGPL-2.1 module (`AMDFamily17.bin` or `IntelMSR.bin`). See
-  [`drivers/README.md`](drivers/README.md).
-- GPU temperature: one vendor user-mode provider per start — NVIDIA discrete
-  (NVAPI), AMD discrete (ADL), Intel iGPU (IGCL), or AMD iGPU. Vendor DLLs
-  are loaded only when selected; they are not bundled and add no kernel
-  driver or service.
-- Unsupported or unavailable hardware shows `--` without affecting other
-  sensors, the tray, or panel streaming.
+> **v0.5.0 · Windows x64 · Rust (GNU toolchain) · MIT**
 
-## Usage
+---
 
+## ✨ Why kelv is different
+
+| | |
+|---|---|
+| **🎨 Pixel-exact 1-bit rendering** | Every frame is `0x0000` / `0xFFFF` in RGB565. No greyscale guesswork, no dithered mush — hard edges, legible at 16 px. |
+| **⚡ One binary, zero runtime GUI** | Native Rust + `windows-sys` only. No browser, no Node, no web server. |
+| **🛡️ Drivers stay put** | CPU reads go through the already-signed external **PawnIO** driver. GPU reads use vendor DLLs *already installed* by your graphics driver — loaded only when that GPU is actually selected. Nothing new is bundled as a kernel driver or service. |
+| **🧩 Graceful degradation** | Unsupported or unavailable hardware shows `--` — the rest of the panel, the tray, and other sensors keep working. |
+| **🔍 Verifiable by design** | `--self-test` never opens USB or installs drivers. `--dump-frame` / `--dump-splash` render reference frames offline. Release zips ship with `SHA256SUMS.txt`. |
+
+## 🖥️ What you see on the panel
+
+![Splash sequence](kelv-design/frames/00-splash-sequence.png)
+
+The design system is a single, pixel-exact visual language — **Split + Polish F
++ Semantic Clean + Polished Graph** — built on hard 1-bit edges and a strict
+16 px minimum for every label:
+
+- **Main** — CPU and GPU temperatures, split halves, tabular digits that never shift.
+- **Minimal** — two full-height halves, huge 112 px temperatures.
+- **Warning / Critical** — the offending sensor is named, with per-sensor thresholds (CPU 75/85 °C, GPU 78/86 °C).
+- **No-signal (partial / full)** — healthy sensors stay visible; a calm frame explains what's missing.
+- **Graph** — CPU vs GPU history with distinct endpoint markers.
+- **Splash** — the Kelvin Aperture mark and a progress bar that fills over 2400 ms.
+
+All 11 reference frames live in [`kelv-design/frames/`](kelv-design/frames/) —
+`.png`, `.rgb565` and `.1bit` — generated and verified by one script.
+
+## 🌡️ Sensor coverage
+
+| Sensor | How |
+|---|---|
+| **CPU — AMD Family 17h / 19h / 1Ah** | SMN `0x59800` via PawnIO + `AMDFamily17.bin` |
+| **CPU — Intel Family 6** | MSR package temperature via PawnIO + `IntelMSR.bin` |
+| **GPU — NVIDIA discrete** | NVAPI (direct) |
+| **GPU — AMD discrete** | ADL (user-mode) |
+| **GPU — Intel iGPU** | IGCL (user-mode) |
+| **GPU — AMD iGPU** | vendor user-mode provider |
+| **RAM** | System metrics |
+
+GPU priority per start: **NVIDIA discrete → AMD discrete → Intel iGPU → AMD
+iGPU**. Only one provider is loaded. Opt out any time with `--no-cpu` /
+`--no-gpu` or `KELV_NO_CPU=1`.
+
+> CPU driver modules are unmodified, signed, LGPL-2.1 binaries — see
+> [`drivers/README.md`](drivers/README.md) for provenance, hashes, and the
+> PawnIO setup flow.
+
+## 🚀 Quick start
+
+```powershell
+# Build
+cargo build --locked --release
+
+# Run (installs to %LOCALAPPDATA%\KELV\app and starts tray + panel)
+.\target\release\kelv.exe
 ```
-kelv                  Install/update to %LOCALAPPDATA%\KELV\app and start
-kelv --install       Install/update explicitly
-kelv --uninstall     Remove the KELV boot task and installed copy
-kelv --tray-no-usb  Start tray/render loop without opening USB
-kelv --self-test     Read-only protocol, renderer, and sensor checks
-kelv --benchmark 20  Headless 20 s render/sensor benchmark
-kelv --version       Print version
+
+Or build a release zip + checksums:
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\package-release.ps1
 ```
 
-Opt out of CPU or GPU support with `--no-cpu` / `--no-gpu`, or set
-`KELV_NO_CPU=1` before launching. Logs are written to
+## 🧰 Commands
+
+| Command | What it does |
+|---|---|
+| `kelv` | Install/update to `%LOCALAPPDATA%\KELV\app` and start (silently installs PawnIO if missing on a supported CPU) |
+| `kelv --install` | Install/update explicitly |
+| `kelv --uninstall` | Remove the KELV boot task and installed copy |
+| `kelv --tray-no-usb` | Start tray/render loop without opening USB |
+| `kelv --self-test` | Read-only protocol, renderer, and sensor checks — never opens USB or installs drivers |
+| `kelv --benchmark 20` | Headless 20 s render/sensor benchmark |
+| `kelv --dump-frame out.bmp` | Render the reference dashboard to a BMP |
+| `kelv --dump-splash out.bmp [0..8]` | Render the boot splash (default step 5/8) |
+| `kelv --version` | Print version |
+
+Environment: `KELV_NODEPLOY=1` runs from this exe without installing first ·
+`KELV_NO_CPU=1` never opens/installs PawnIO. Logs land in
 `%LOCALAPPDATA%\KELV\logs\`.
 
-## Build
+## 🏗️ How it works
 
-Requires Rust (toolchain `stable-x86_64-pc-windows-gnu`, see
-`rust-toolchain.toml`).
+```
+kelv.exe
+  ├─ sensors  (CPU via PawnIO · GPU via one selected vendor DLL · RAM)
+  ├─ renderer (1-bit frames · 320×240 · RGB565 · hard 16 px floor)
+  ├─ USB      (LM360 panel protocol)
+  ├─ tray     (theme-aware icons · light/dark aware)
+  └─ deploy   (install to %LOCALAPPDATA%\KELV · boot task · clean uninstall)
+```
+
+## 🛠️ Build & test
 
 ```powershell
 cargo test --locked
@@ -47,18 +115,23 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo build --locked --release
 ```
 
-To build a release zip and `SHA256SUMS.txt`:
+CI runs the same checks on GitHub Actions (`windows-latest`, GNU Rust) —
+see [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
-```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\scripts\package-release.ps1
-```
-
-## Status
+## ⚠️ Honest status
 
 Release packages are **unsigned**. Windows SmartScreen or antivirus software
-may warn about them. See [`docs/RELEASE.md`](docs/RELEASE.md).
+may warn about them. That is a known, deliberate trade-off, not a bug —
+see [`docs/RELEASE.md`](docs/RELEASE.md) and [`ROADMAP.md`](ROADMAP.md).
 
-## License
+## 📚 Documentation
 
-MIT (see [`LICENSE`](LICENSE)). Driver modules in `drivers/` retain their
-own LGPL-2.1 notices; see [`drivers/README.md`](drivers/README.md).
+- [`docs/RELEASE.md`](docs/RELEASE.md) — release notes & build instructions
+- [`ROADMAP.md`](ROADMAP.md) — where kelv is headed
+- [`drivers/README.md`](drivers/README.md) — PawnIO, module provenance & licenses
+- [`kelv-design/README.md`](kelv-design/README.md) — the visual system, tokens, and asset generation
+
+## 📜 License
+
+**MIT** (see [`LICENSE`](LICENSE)). Driver modules in `drivers/` keep their
+own LGPL-2.1 notices — see [`drivers/README.md`](drivers/README.md).

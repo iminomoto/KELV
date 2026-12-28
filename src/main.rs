@@ -192,6 +192,20 @@ fn run_tray_app(usb_enabled: bool, cpu_enabled: bool, gpu_enabled: bool) -> i32 
             return 1;
         }
     };
+    // Self-heal a missing Add/Remove Programs entry on installed launches.
+    // Skip development runs (KELV_NODEPLOY=1), which never deploy.
+    if deploy::is_installed_location()
+        && std::env::var("KELV_NODEPLOY").ok().as_deref() != Some("1")
+    {
+        match deploy::ensure_uninstall_entry() {
+            Ok(()) => {}
+            Err(error) => {
+                logging::install(&format!(
+                    "tray: uninstall entry self-heal failed: {error}"
+                ));
+            }
+        }
+    }
     if usb_enabled {
         eprintln!(
             "KELV v{}: starting tray + panel stream.",

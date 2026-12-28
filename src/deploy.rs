@@ -28,6 +28,10 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
+use windows_sys::Win32::System::Registry::{
+    RegCloseKey, RegCreateKeyExW, RegDeleteKeyW, RegOpenKeyExW, RegSetValueExW, HKEY,
+    HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
+};
 use windows_sys::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
@@ -39,6 +43,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 const EXE_NAME: &str = "kelv.exe";
 const TRAY_CLASS: &str = "KELVTray";
+const UNINSTALL_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\KELV";
 
 pub struct DeployReport {
     pub messages: Vec<String>,
@@ -221,6 +226,120 @@ fn stop_installed_copy(installed: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Sets one REG_SZ value under an open key. The wide string includes the
+/// terminating NUL, which Windows expects for REG_SZ data.
+fn set_sz(key: HKEY, name: &str, value: &str) -> bool {
+    let name_wide = wide(name);
+    let value_wide = wide(value);
+    unsafe {
+        RegSetValueExW(
+            key,
+            name_wide.as_ptr(),
+            0,
+            REG_SZ,
+            value_wide.as_ptr() as *const u8,
+            (value_wide.len() * 2) as u32,
+        ) == 0
+    }
+}
+
+/// Registers kelv in Add/Remove Programs (HKCU, so no elevation is needed).
+/// The uninstall command is the installed exe itself with `--uninstall`, so
+/// there is no separate uninstaller binary to maintain.
+fn register_uninstall_entry(installed: &Path) -> Result<(), String> {
+    let mut key: HKEY = ptr::null_mut();
+    unsafe {
+        let subkey = wide(UNINSTALL_KEY);
+        let mut disposition: u32 = 0;
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            ptr::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            ptr::null_mut(),
+            &mut key,
+            &mut disposition,
+        ) != 0 {
+            return Err(format!(
+                "create uninstall key failed (error {})",
+                GetLastError()
+            ));
+        }
+    }
+    let uninstall_command = format!("\"{}\" --uninstall", installed.display());
+    let install_location = installed
+        .parent()
+        .map(|dir| dir.display().to_string())
+        .unwrap_or_default();
+    let entries: &[(&str, String)] = &[
+        ("DisplayName", "kelv".to_owned()),
+        ("DisplayVersion", env!("CARGO_PKG_VERSION").to_owned()),
+        ("Publisher", "kelv".to_owned()),
+        ("UninstallString", uninstall_command.clone()),
+        ("QuietUninstallString", uninstall_command.clone()),
+        ("DisplayIcon", installed.display().to_string()),
+        ("InstallLocation", install_location),
+        ("NoModify", "1".to_owned()),
+        ("NoRepair", "1".to_owned()),
+        ("RemoveOnReboot", "1".to_owned()),
+    ];
+    let mut failed: Vec<String> = Vec::new();
+    for (name, value) in entries {
+        if !set_sz(key, name, value) {
+            failed.push(name.to_string());
+        }
+    }
+    unsafe { RegCloseKey(key) };
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("failed to write uninstall values: {}", failed.join(", ")))
+    }
+}
+
+/// Removes the Add/Remove Programs entry. A missing key is not an error.
+fn remove_uninstall_entry() -> Result<(), String> {
+    let subkey = wide(UNINSTALL_KEY);
+    unsafe {
+        if RegDeleteKeyW(HKEY_CURRENT_USER, subkey.as_ptr()) != 0 {
+            let error = GetLastError();
+            if error == 2 {
+                // ERROR_FILE_NOT_FOUND: entry was never registered.
+                return Ok(());
+            }
+            return Err(format!("remove uninstall key failed (error {error})"));
+        }
+    }
+    Ok(())
+}
+
+fn uninstall_entry_exists() -> bool {
+    let subkey = wide(UNINSTALL_KEY);
+    unsafe {
+        let mut key: HKEY = ptr::null_mut();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut key) != 0 {
+            return false;
+        }
+        RegCloseKey(key);
+        true
+    }
+}
+
+/// Self-heals a missing Add/Remove Programs entry for the installed copy.
+/// This covers the case where registration failed (or was skipped) during
+/// deploy: the next launch of the installed copy — including the boot task —
+/// re-registers it instead of leaving the app unlisted. A failure here is
+/// non-fatal; the app still runs.
+pub fn ensure_uninstall_entry() -> Result<(), String> {
+    if uninstall_entry_exists() {
+        return Ok(());
+    }
+    let installed = installed_exe().ok_or_else(|| "LOCALAPPDATA is not available".to_owned())?;
+    register_uninstall_entry(&installed)
+}
+
 pub fn deploy(
     install_driver_now: bool,
     cpu_enabled: bool,
@@ -315,6 +434,19 @@ pub fn deploy(
         }
     }
 
+    match register_uninstall_entry(&installed) {
+        Ok(()) => {
+            let message = "deploy: Add/Remove Programs uninstall entry registered".to_owned();
+            logging::install(&message);
+            report.messages.push(message);
+        }
+        Err(error) => {
+            let warning = format!("deploy: uninstall entry registration failed: {error}");
+            logging::install(&warning);
+            report.warnings.push(warning);
+        }
+    }
+
     if cpu_enabled {
         if let Some(module) = deploy_cpu_module(crate::cpu::host_kind()) {
             let _ = crate::pawnio::load_module(module, true);
@@ -373,6 +505,19 @@ pub fn uninstall() -> Result<DeployReport, String> {
     };
     logging::install(&message);
     report.messages.push(message);
+
+    match remove_uninstall_entry() {
+        Ok(()) => {
+            let message = "uninstall: Add/Remove Programs entry removed".to_owned();
+            logging::install(&message);
+            report.messages.push(message);
+        }
+        Err(error) => {
+            let warning = format!("uninstall: uninstall entry removal failed: {error}");
+            logging::install(&warning);
+            report.warnings.push(warning);
+        }
+    }
 
     if installed.exists() {
         if same_path(&here, &installed) {

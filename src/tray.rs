@@ -1,4 +1,5 @@
 //! Small raw-Win32 tray host: hidden message window, embedded app icon,
+//! theme-aware tray icon (white mark on dark taskbars, black on light),
 //! popup menu. No GUI framework and no per-frame UI work.
 
 use crate::app::Control;
@@ -7,6 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{HINSTANCE, HWND, POINT};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows_sys::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NOTIFYICONDATAW,
@@ -23,9 +25,15 @@ const ID_BRIGHTNESS_UP: usize = 1003;
 const ID_BRIGHTNESS_DOWN: usize = 1004;
 const ID_AUTOSTART: usize = 1005;
 const ID_EXIT: usize = 1006;
+const APP_ICON_GROUP: u32 = 1;
+const TRAY_DARK_ICON_GROUP: u32 = 2; // white mark for dark taskbars
+const TRAY_LIGHT_ICON_GROUP: u32 = 3; // black mark for light taskbars
 
 static CONTROL: OnceLock<Control> = OnceLock::new();
 static TRAY_WINDOW: AtomicIsize = AtomicIsize::new(0);
+static TRAY_ICON_DARK: AtomicIsize = AtomicIsize::new(0);
+static TRAY_ICON_LIGHT: AtomicIsize = AtomicIsize::new(0);
+static TRAY_DARK_THEME: AtomicBool = AtomicBool::new(false);
 static AUTOSTART_CHECKED: AtomicBool = AtomicBool::new(false);
 static LAST_TIP: Mutex<String> = Mutex::new(String::new());
 
@@ -85,11 +93,22 @@ pub fn run(control: Control) -> Result<(), String> {
         }
         TRAY_WINDOW.store(window as isize, Ordering::Release);
 
-        if !add_tray_icon(window, icon) {
+        let dark_tray = load_icon_group(instance, TRAY_DARK_ICON_GROUP);
+        let light_tray = load_icon_group(instance, TRAY_LIGHT_ICON_GROUP);
+        TRAY_ICON_DARK.store(
+            dark_tray.map_or(0, |handle| handle as isize),
+            Ordering::Release,
+        );
+        TRAY_ICON_LIGHT.store(
+            light_tray.map_or(0, |handle| handle as isize),
+            Ordering::Release,
+        );
+
+        let (tray_icon, dark_theme) = select_tray_icon(icon);
+        TRAY_DARK_THEME.store(dark_theme, Ordering::Release);
+        if !add_tray_icon(window, tray_icon) {
             DestroyWindow(window);
-            if owned_icon {
-                DestroyIcon(icon);
-            }
+            release_icons(dark_tray, light_tray, icon, owned_icon);
             return Err("Shell_NotifyIconW(NIM_ADD) failed".to_owned());
         }
         update_tooltip(window);
@@ -99,9 +118,7 @@ pub fn run(control: Control) -> Result<(), String> {
         // the window existed. Honor it rather than entering a live message loop.
         if CONTROL.get().is_some_and(|control| !control.running()) {
             DestroyWindow(window);
-            if owned_icon {
-                DestroyIcon(icon);
-            }
+            release_icons(dark_tray, light_tray, icon, owned_icon);
             return Ok(());
         }
 
@@ -114,29 +131,114 @@ pub fn run(control: Control) -> Result<(), String> {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
-        if owned_icon {
-            DestroyIcon(icon);
-        }
+        release_icons(dark_tray, light_tray, icon, owned_icon);
         Ok(())
     }
 }
 
-unsafe fn load_app_icon(instance: HINSTANCE) -> (HICON, bool) {
+unsafe fn load_icon_group(instance: HINSTANCE, group_id: u32) -> Option<HICON> {
     let width = GetSystemMetrics(SM_CXSMICON);
     let height = GetSystemMetrics(SM_CYSMICON);
-    // The resource object embeds the icon group as resource ID 1.
-    let custom = LoadImageW(
+    let icon = LoadImageW(
         instance,
-        ptr::without_provenance::<u16>(1),
+        ptr::without_provenance::<u16>(group_id as usize),
         IMAGE_ICON,
         width,
         height,
         LR_DEFAULTCOLOR,
     );
-    if !custom.is_null() {
+    if icon.is_null() {
+        None
+    } else {
+        Some(icon)
+    }
+}
+
+unsafe fn load_app_icon(instance: HINSTANCE) -> (HICON, bool) {
+    // The resource object embeds the application icon group as resource ID 1.
+    if let Some(custom) = load_icon_group(instance, APP_ICON_GROUP) {
         return (custom, true);
     }
     (LoadIconW(ptr::null_mut(), IDI_APPLICATION), false)
+}
+
+/// The Windows taskbar follows `SystemUsesLightTheme` (separate from the app
+/// theme). Missing values default to the light taskbar.
+fn system_uses_light_theme() -> bool {
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    let value = wide("SystemUsesLightTheme");
+    let mut uses_light = 1u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            ptr::null_mut(),
+            (&mut uses_light as *mut u32).cast(),
+            &mut size,
+        )
+    };
+    status != 0 || uses_light != 0
+}
+
+fn select_tray_icon(fallback: HICON) -> (HICON, bool) {
+    let dark_theme = !system_uses_light_theme();
+    let stored = if dark_theme {
+        TRAY_ICON_DARK.load(Ordering::Acquire)
+    } else {
+        TRAY_ICON_LIGHT.load(Ordering::Acquire)
+    };
+    let themed = stored as HICON;
+    (if themed.is_null() { fallback } else { themed }, dark_theme)
+}
+
+unsafe fn refresh_tray_icon(window: HWND) -> bool {
+    let dark_theme = !system_uses_light_theme();
+    if TRAY_DARK_THEME.load(Ordering::Acquire) == dark_theme {
+        return true;
+    }
+    let stored = if dark_theme {
+        TRAY_ICON_DARK.load(Ordering::Acquire)
+    } else {
+        TRAY_ICON_LIGHT.load(Ordering::Acquire)
+    };
+    if stored == 0 {
+        return false;
+    }
+    let data = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: window,
+        uID: 1,
+        uFlags: NIF_ICON,
+        hIcon: stored as HICON,
+        ..std::mem::zeroed()
+    };
+    if Shell_NotifyIconW(NIM_MODIFY, &data) == 0 {
+        return false;
+    }
+    TRAY_DARK_THEME.store(dark_theme, Ordering::Release);
+    true
+}
+
+unsafe fn release_icons(
+    dark: Option<HICON>,
+    light: Option<HICON>,
+    app_icon: HICON,
+    app_owned: bool,
+) {
+    TRAY_ICON_DARK.store(0, Ordering::Release);
+    TRAY_ICON_LIGHT.store(0, Ordering::Release);
+    if let Some(handle) = dark {
+        DestroyIcon(handle);
+    }
+    if let Some(handle) = light {
+        DestroyIcon(handle);
+    }
+    if app_owned {
+        DestroyIcon(app_icon);
+    }
 }
 
 unsafe extern "system" fn window_proc(
@@ -155,6 +257,10 @@ unsafe extern "system" fn window_proc(
         }
         WM_TIMER if wparam == TIMER_STATUS => {
             update_tooltip(window);
+            0
+        }
+        WM_SETTINGCHANGE | WM_THEMECHANGED => {
+            refresh_tray_icon(window);
             0
         }
         WM_DESTROY => {
@@ -349,6 +455,22 @@ mod tests {
             assert!(!icon.is_null(), "icon resource failed to load");
             assert!(owned, "expected the embedded icon, got the system fallback");
             DestroyIcon(icon);
+        }
+    }
+
+    #[test]
+    fn embedded_theme_tray_icons_load_from_resources() {
+        unsafe {
+            let instance = GetModuleHandleW(ptr::null());
+            assert!(!instance.is_null(), "module handle");
+            for group in [TRAY_DARK_ICON_GROUP, TRAY_LIGHT_ICON_GROUP] {
+                let icon = load_icon_group(instance, group);
+                assert!(
+                    icon.is_some(),
+                    "tray icon resource group {group} failed to load"
+                );
+                DestroyIcon(icon.unwrap());
+            }
         }
     }
 }

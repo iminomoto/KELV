@@ -15,7 +15,7 @@ Single-source-of-truth visual system for remodelling `kelv` on the **DeepCool LM
 |---|---|
 | [`tokens/kelv_tokens.rs`](tokens/kelv_tokens.rs) | Rust design tokens + compile-time geometry, slot, threshold, and Bayer invariants |
 | [`brand/`](brand) | Canonical Kelvin Aperture SVGs (`24×24` primary + `<24 px` small cut, `3.6`-unit clearspace cards, canonical lockups) |
-| [`icons/`](icons) | Transparent-background Windows tray PNGs (`16..256 px`, strictly 2 ARGB colors) + multi-size `kelv-tray-white.ico` / `kelv-tray-black.ico` + opaque 7-entry 1-bit `kelv-app.ico` (source copied to `assets/app.ico`) |
+| [`icons/`](icons) | Transparent-background Windows tray PNGs (`16..256 px`, strictly 2 ARGB colors) + multi-size `kelv-tray-white.ico` / `kelv-tray-black.ico` + curated high-quality anti-aliased 9-entry `kelv-app.ico` (`16, 20, 24, 32, 40, 48, 64, 128, 256`; white mark on a black rounded tile with a thin white keyline ring for dark/light legibility; copied to `assets/app.ico`) |
 | [`frames/`](frames) | 11 pixel-exact `320×240` test frames (`00-splash`..`10-graph` in `.png`, `.rgb565`, `.1bit`), `00-splash-sequence.png`, `contact-sheet.png`, and `SHA256SUMS` |
 | [`generate_assets.ps1`](generate_assets.ps1) | Native Windows generator (WPF `Bahnschrift` Condensed Bold + .NET) that rebuilds and verifies all `icons/` and `frames/` |
 
@@ -30,7 +30,7 @@ Single-source-of-truth visual system for remodelling `kelv` on the **DeepCool LM
 5. **Fixed `100°C` squishing & Stale spine clearance:** Added natural-aspect 3-digit scale tokens (`TEMP_MAIN_3DIGIT = 76`, `TEMP_CRITICAL_3DIGIT = 68`, `TEMP_MINIMAL_3DIGIT = 88`, `STALE_TEMP_3DIGIT = 72`) and shifted Stale half centers `4 px` outward (`76` / `244`) so `100°C` clears the `16 px` central spine cleanly.
 6. **Per-component thermal thresholds:** Replaced the single `80/95°C` assumption with configurable per-sensor defaults matching `kelv` (`CPU 75/85°C`, `GPU 78/86°C`), named the offending sensor in `04-critical`, and kept RAM excluded from thermal alarms.
 7. **Added missing `Splash`, `No Signal` (partial & full), and `Graph` golden frames:**
-   - `00-splash` + `00-splash-sequence.png`: `96×96` canonical Kelvin Aperture + tracked `KELV` + `16 px` `STARTING` + chunky `8`-segment bar animated linearly across 9 equal phases (`0/8` → `8/8` over `SPLASH_HOLD_MS_DEFAULT = 2700 ms`, so `8/8` holds cleanly for one beat before switching to Main).
+   - `00-splash` + `00-splash-sequence.png`: vertically centered lockup with `96×96` canonical Kelvin Aperture + tracked `KELV` wordmark + continuous progress bar (no status text). The `188×16` bar has a `2 px` outline and a `184×12` interior that fills smoothly from left to right over `2400 ms`, holds full for the final `300 ms` of the `SPLASH_HOLD_MS_DEFAULT = 2700 ms` hold, then switches to Main; the sequence sheet samples 1/8 fill steps (`0/8` → `8/8`).
    - `08-no-signal-partial`: preserves healthy sensors + RAM when one sensor is unavailable or disabled (`--no-cpu` / `--no-gpu`).
    - `09-no-signal-full`: calm uninverted loss frame with `22 px` title and `16 px` action lines.
    - `10-graph`: adds a `1 px` crossing halo on the dashed GPU trace and distinct endpoint markers (CPU solid disc vs GPU framed square) so coinciding values remain readable.
@@ -40,8 +40,9 @@ Single-source-of-truth visual system for remodelling `kelv` on the **DeepCool LM
 
 ## Implemented Wiring
 
-- **Splash (done):** `src/splash.rs` provides the KELV animated boot-hold splash (Kelvin Aperture, `KELV` wordmark, `STARTING`, 8-segment bar, nine equal phases over `SPLASH_HOLD_MS_DEFAULT = 2700 ms`). Step `5/8` is asserted byte-exact against `frames/00-splash.rgb565`, and `--dump-splash out.bmp [0..8]` renders any step without opening USB.
-- **Application icon (done):** `generate_assets.ps1` emits the 7-entry opaque 1-bit `icons/kelv-app.ico` (`16, 24, 32, 48, 64, 128, 256`), copied to `assets/app.ico` so `build.rs` embeds 7 `RT_ICON` resources as required by `scripts/package-release.ps1`.
+- **Splash (done):** `src/splash.rs` provides the KELV animated boot-hold splash (Kelvin Aperture, `KELV` wordmark, continuous progress bar, no status text; logo and bar centered with equal 32 px top/bottom margins; fill ramps over 2400 ms and holds full for the last 300 ms of the 2700 ms hold). Step `5/8` is asserted byte-exact against `frames/00-splash.rgb565`, and `--dump-splash out.bmp [0..8]` renders any 1/8-fill snapshot without opening USB.
+- **Application icon (done):** the curated 9-entry high-quality anti-aliased `icons/kelv-app.ico` (`16, 20, 24, 32, 40, 48, 64, 128, 256`) uses a white Kelvin Aperture mark on a black rounded tile with a thin white keyline ring, so the tile stays visible on dark taskbars/Explorer (ring) and on light ones (black tile), while the white mark always contrasts. It is preserved by `generate_assets.ps1` and copied to `assets/app.ico` so `build.rs` embeds 9 `RT_ICON` resources in group 1 as required by `scripts/package-release.ps1`.
+- **Theme-aware tray icon (done):** `assets/tray-dark.ico` (white mark, `16..48 px`) and `assets/tray-light.ico` (black mark, `16..48 px`) are embedded by `build.rs` as icon groups 2 and 3; `src/tray.rs` selects the mark from `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\SystemUsesLightTheme` and refreshes the tray icon on `WM_SETTINGCHANGE` / `WM_THEMECHANGED`.
 - **Identity (done):** `assets/app.manifest` uses `KELV.app`; `build.rs` and `scripts/package-release.ps1` use `KELV` / `KELV project` / `KELV - LM360 1-bit display monitor`; visible tray and CLI labels and runtime identifiers use KELV (`KELV_NO_CPU`, `KELV_NODEPLOY`, `%LOCALAPPDATA%\KELV`, `%TEMP%\KELV`, `KELV` task, `KELV-LM360` mutex, `kelv.exe`).
 
 ## Deferred for Later Implementation Phase

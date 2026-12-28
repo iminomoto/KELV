@@ -1,9 +1,10 @@
 //! Build-time Windows resources without external tools.
 //!
 //! To avoid depending on `windres`/`rc.exe`, this script emits a minimal COFF
-//! object with a `.rsrc` section containing the
-//! application icon (RT_ICON + RT_GROUP_ICON), version info (RT_VERSION), and
-//! — for release builds — the `requireAdministrator` manifest (RT_MANIFEST).
+//! object with a `.rsrc` section containing the application icon and the
+//! dark/light taskbar tray icon variants (RT_ICON + RT_GROUP_ICON), version
+//! info (RT_VERSION), and — for release builds — the `requireAdministrator`
+//! manifest (RT_MANIFEST).
 
 use std::env;
 use std::fs;
@@ -15,6 +16,10 @@ const RT_VERSION: u32 = 16;
 const RT_MANIFEST: u32 = 24;
 const LANG_NEUTRAL: u32 = 0;
 const LANG_EN_US: u32 = 0x0409;
+
+const APP_ICON_GROUP: u32 = 1;
+const TRAY_DARK_ICON_GROUP: u32 = 2; // white mark for dark taskbars
+const TRAY_LIGHT_ICON_GROUP: u32 = 3; // black mark for light taskbars
 
 struct IconImage {
     width: u8,
@@ -31,6 +36,8 @@ type ResourceType = (u32, NameEntries);
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/app.ico");
+    println!("cargo:rerun-if-changed=assets/tray-dark.ico");
+    println!("cargo:rerun-if-changed=assets/tray-light.ico");
     println!("cargo:rerun-if-changed=assets/app.manifest");
     println!("cargo:rerun-if-env-changed=KELV_NO_MANIFEST");
 
@@ -38,21 +45,39 @@ fn main() {
     let profile = env::var("PROFILE").unwrap_or_default();
     let version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".to_owned());
 
-    let ico = fs::read("assets/app.ico").expect("read assets/app.ico");
-    let icons = parse_ico(&ico);
+    let icon_groups: [(u32, Vec<IconImage>); 3] = [
+        (
+            APP_ICON_GROUP,
+            parse_ico(&fs::read("assets/app.ico").expect("read assets/app.ico")),
+        ),
+        (
+            TRAY_DARK_ICON_GROUP,
+            parse_ico(&fs::read("assets/tray-dark.ico").expect("read assets/tray-dark.ico")),
+        ),
+        (
+            TRAY_LIGHT_ICON_GROUP,
+            parse_ico(&fs::read("assets/tray-light.ico").expect("read assets/tray-light.ico")),
+        ),
+    ];
 
     let mut resources: Vec<ResourceType> = Vec::new();
 
-    let icon_ids = icons
-        .iter()
-        .enumerate()
-        .map(|(index, image)| ((index + 1) as u32, vec![(LANG_NEUTRAL, image.data.clone())]))
-        .collect();
+    let mut icon_ids: NameEntries = Vec::new();
+    let mut group_icons: NameEntries = Vec::new();
+    let mut next_icon_id = 1u32;
+    for (group_id, icons) in &icon_groups {
+        let first_icon_id = next_icon_id;
+        for image in icons {
+            icon_ids.push((next_icon_id, vec![(LANG_NEUTRAL, image.data.clone())]));
+            next_icon_id += 1;
+        }
+        group_icons.push((
+            *group_id,
+            vec![(LANG_NEUTRAL, build_group_icon(icons, first_icon_id))],
+        ));
+    }
     resources.push((RT_ICON, icon_ids));
-    resources.push((
-        RT_GROUP_ICON,
-        vec![(1, vec![(LANG_NEUTRAL, build_group_icon(&icons))])],
-    ));
+    resources.push((RT_GROUP_ICON, group_icons));
     resources.push((
         RT_VERSION,
         vec![(1, vec![(LANG_EN_US, build_version_info(&version))])],
@@ -96,7 +121,7 @@ fn parse_ico(bytes: &[u8]) -> Vec<IconImage> {
     images
 }
 
-fn build_group_icon(images: &[IconImage]) -> Vec<u8> {
+fn build_group_icon(images: &[IconImage], first_icon_id: u32) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&0u16.to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes());
@@ -109,7 +134,7 @@ fn build_group_icon(images: &[IconImage]) -> Vec<u8> {
         out.extend_from_slice(&image.planes.to_le_bytes());
         out.extend_from_slice(&image.bit_count.to_le_bytes());
         out.extend_from_slice(&(image.data.len() as u32).to_le_bytes());
-        out.extend_from_slice(&((index + 1) as u16).to_le_bytes());
+        out.extend_from_slice(&((first_icon_id + index as u32) as u16).to_le_bytes());
     }
     out
 }

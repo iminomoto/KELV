@@ -117,42 +117,59 @@ pub const RAM_LABEL: u32 = 20; // "RAM" + exact %
 pub const ALERT_BANNER: u32 = 19; // Critical banner
 pub const NO_SIGNAL_TITLE: u32 = 22; // Full No Signal headline
 pub const SPLASH_WORDMARK_SIZE: u32 = 34; // "KELV" on splash
-pub const LABEL_FLOOR: u32 = 16; // Warning tag, stale spine, splash status, graph & action labels
+pub const LABEL_FLOOR: u32 = 16; // Warning tag, stale spine, graph & action labels
 
-// Splash screen (animated 0/8 -> 8/8 boot hold): 96x96 canonical mark +
-// tracked KELV wordmark + 16 px "STARTING" + 8-segment bar matching RAM bar.
-// Uses 9 equal phases (0..=8) across the hold so 8/8 completion is visible
-// for one full beat before switching to Main (default 2700 ms = 9 x 300 ms).
+// Splash screen (animated continuous boot hold): 96x96 canonical mark +
+// tracked KELV wordmark + continuous progress bar (188x16 outline, 2 px
+// border, 184x12 fill interior); no status text. Composition is vertically
+// centered: visible mark rows 32..=121, wordmark 142..=165, bar 192..=207
+// (equal 32 px top/bottom margins, 20 px mark-to-wordmark gap, 26 px
+// wordmark-to-bar gap). The fill ramps linearly over the first 8/9 of the
+// hold (2400 ms of 2700 ms) and stays full for the final 300 ms beat.
 pub const SPLASH_BG: u32 = BLACK;
 pub const SPLASH_FG: u32 = WHITE;
 pub const SPLASH_MARK_SIZE: u32 = 96;
-pub const SPLASH_MARK_CENTER_Y: u32 = 80;
+pub const SPLASH_MARK_CENTER_Y: u32 = 77;
 pub const SPLASH_WORDMARK_Y: u32 = 142;
 pub const SPLASH_WORDMARK_TRACKING: u32 = 14;
-pub const SPLASH_STATUS_Y: u32 = 186;
 pub const SPLASH_BAR_W: u32 = RAM_BAR_W; // 188
 pub const SPLASH_BAR_H: u32 = 16;
 pub const SPLASH_BAR_X: u32 = (PANEL_W - SPLASH_BAR_W) / 2; // 66
-pub const SPLASH_BAR_Y: u32 = 208;
-pub const SPLASH_BAR_SEGMENTS: u32 = RAM_BAR_SEGMENTS; // 8
-pub const SPLASH_BAR_SEGMENT_W: u32 = RAM_BAR_SEGMENT_W; // 20
-pub const SPLASH_BAR_SEGMENT_GAP: u32 = RAM_BAR_SEGMENT_GAP; // 4
-pub const SPLASH_BAR_SEGMENT_STEP: u32 = RAM_BAR_SEGMENT_STEP; // 24
-pub const SPLASH_BAR_OUTLINE: u32 = RAM_BAR_EMPTY_OUTLINE; // 2
+pub const SPLASH_BAR_Y: u32 = 192;
+pub const SPLASH_BAR_BORDER: u32 = 2;
+pub const SPLASH_BAR_FILL_W: u32 = SPLASH_BAR_W - 2 * SPLASH_BAR_BORDER; // 184
+pub const SPLASH_BAR_FILL_H: u32 = SPLASH_BAR_H - 2 * SPLASH_BAR_BORDER; // 12
+pub const SPLASH_PROGRESS_STEPS: u32 = 8; // preview snapshots 0..=8 (1/8 fill each)
 pub const SPLASH_HOLD_MS_DEFAULT: u32 = 2700;
 
-/// Filled splash segments (0..=8) across `hold_ms`, using 9 equal phases
-/// so `8/8` remains visibly completed on the final beat before transition.
-pub const fn splash_filled_segments(elapsed_ms: u32, hold_ms: u32) -> u32 {
+/// Continuous progress-bar fill width in px (0..=SPLASH_BAR_FILL_W) across
+/// `hold_ms`: linear ramp over the first 8/9 of the hold, then full for the
+/// final beat (2400 ms ramp + 300 ms hold at the default 2700 ms).
+pub const fn splash_fill_px(elapsed_ms: u32, hold_ms: u32) -> u32 {
     if hold_ms == 0 {
-        return SPLASH_BAR_SEGMENTS;
+        return SPLASH_BAR_FILL_W;
     }
-    let step = (elapsed_ms as u64 * (SPLASH_BAR_SEGMENTS as u64 + 1)) / hold_ms as u64;
-    if step > SPLASH_BAR_SEGMENTS as u64 {
-        SPLASH_BAR_SEGMENTS
+    let ramp_ms = hold_ms as u64 * SPLASH_PROGRESS_STEPS as u64
+        / (SPLASH_PROGRESS_STEPS as u64 + 1);
+    if ramp_ms == 0 {
+        return SPLASH_BAR_FILL_W;
+    }
+    let elapsed = elapsed_ms as u64;
+    if elapsed >= ramp_ms {
+        SPLASH_BAR_FILL_W
     } else {
-        step as u32
+        (elapsed * SPLASH_BAR_FILL_W as u64 / ramp_ms) as u32
     }
+}
+
+/// Fill width for a preview snapshot step `0..=8`.
+pub const fn splash_step_fill_px(step: u32) -> u32 {
+    let capped = if step > SPLASH_PROGRESS_STEPS {
+        SPLASH_PROGRESS_STEPS
+    } else {
+        step
+    };
+    capped * SPLASH_BAR_FILL_W / SPLASH_PROGRESS_STEPS
 }
 
 // Edge test values.
@@ -339,18 +356,19 @@ const _: () = assert!(11 * GRAPH_SAMPLE_STEP_X <= GRAPH_PLOT_W);
 // Splash invariants.
 const _: () = assert!(SPLASH_MARK_SIZE >= MARK_MIN_PX && SPLASH_MARK_SIZE % 24 == 0);
 const _: () = assert!(SPLASH_BAR_X * 2 + SPLASH_BAR_W == PANEL_W);
-const _: () = assert!(
-    SPLASH_BAR_SEGMENT_W * SPLASH_BAR_SEGMENTS
-        + SPLASH_BAR_SEGMENT_GAP * (SPLASH_BAR_SEGMENTS - 1)
-        == SPLASH_BAR_W
-);
-const _: () = assert!(SPLASH_BAR_Y + SPLASH_BAR_H < PANEL_H);
-const _: () = assert!(SPLASH_HOLD_MS_DEFAULT % (SPLASH_BAR_SEGMENTS + 1) == 0);
-const _: () = assert!(splash_filled_segments(0, SPLASH_HOLD_MS_DEFAULT) == 0);
-const _: () = assert!(splash_filled_segments(1500, SPLASH_HOLD_MS_DEFAULT) == 5);
-const _: () = assert!(splash_filled_segments(2400, SPLASH_HOLD_MS_DEFAULT) == 8);
-const _: () = assert!(splash_filled_segments(2700, SPLASH_HOLD_MS_DEFAULT) == 8);
-const _: () = assert!(splash_filled_segments(0, 0) == SPLASH_BAR_SEGMENTS);
+const _: () = assert!(SPLASH_BAR_BORDER * 2 < SPLASH_BAR_H);
+const _: () = assert!(SPLASH_BAR_FILL_W == 184 && SPLASH_BAR_FILL_H == 12);
+const _: () = assert!(SPLASH_BAR_FILL_W % SPLASH_PROGRESS_STEPS == 0);
+const _: () = assert!(SPLASH_BAR_Y + SPLASH_BAR_H == PANEL_H - 32);
+const _: () = assert!(SPLASH_HOLD_MS_DEFAULT % (SPLASH_PROGRESS_STEPS + 1) == 0);
+const _: () = assert!(splash_fill_px(0, SPLASH_HOLD_MS_DEFAULT) == 0);
+const _: () = assert!(splash_fill_px(100, SPLASH_HOLD_MS_DEFAULT) == 7);
+const _: () = assert!(splash_fill_px(300, SPLASH_HOLD_MS_DEFAULT) == 23);
+const _: () = assert!(splash_fill_px(1500, SPLASH_HOLD_MS_DEFAULT) == 115);
+const _: () = assert!(splash_fill_px(2400, SPLASH_HOLD_MS_DEFAULT) == 184);
+const _: () = assert!(splash_fill_px(2700, SPLASH_HOLD_MS_DEFAULT) == 184);
+const _: () = assert!(splash_fill_px(0, 0) == SPLASH_BAR_FILL_W);
+const _: () = assert!(splash_step_fill_px(5) == 115 && splash_step_fill_px(8) == 184);
 
 // Type & slot invariants.
 const _: () = assert!(LABEL_FLOOR == 16);

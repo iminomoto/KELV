@@ -1,13 +1,12 @@
 <#
 .SYNOPSIS
-Builds, verifies, and packages kelv for Windows x64 (unsigned).
+Builds, verifies, and packages kelv for Windows x64.
 
 .DESCRIPTION
 Runs the test suite and clippy, builds the release exe, verifies the PE
 headers/resources (GUI subsystem, embedded icon/version/manifest), stages the
 release files with the PawnIO module notices (AMDFamily17.bin / IntelMSR.bin),
-and writes a zip plus SHA256SUMS.txt. No code signing is performed; packages
-are unsigned.
+and writes a zip plus SHA256SUMS.txt. Packages are unsigned.
 
 .PARAMETER SkipChecks
 Skip cargo test and clippy (the release build and artifact verification still
@@ -165,11 +164,12 @@ function Assert-ReleaseExe([string]$Path) {
         throw "Expected Windows GUI subsystem (2), found $($pe.Subsystem)"
     }
     $icons = @($pe.Resources | Where-Object { $_.TypeId -eq 3 })
-    $groups = @($pe.Resources | Where-Object { $_.TypeId -eq 14 -and $_.NameId -eq 1 })
+    $groups = @($pe.Resources | Where-Object { $_.TypeId -eq 14 })
     $versions = @($pe.Resources | Where-Object { $_.TypeId -eq 16 -and $_.NameId -eq 1 })
     $manifests = @($pe.Resources | Where-Object { $_.TypeId -eq 24 -and $_.NameId -eq 1 })
-    if ($icons.Count -ne 7) { throw "Expected 7 RT_ICON entries, found $($icons.Count)" }
-    if ($groups.Count -ne 1) { throw "Expected RT_GROUP_ICON ID 1" }
+    if ($icons.Count -ne 21) { throw "Expected 21 RT_ICON entries (9 app + 6 dark tray + 6 light tray), found $($icons.Count)" }
+    $groupIds = @($groups | ForEach-Object { $_.NameId } | Sort-Object)
+    if (($groupIds -join ',') -ne '1,2,3') { throw "Expected RT_GROUP_ICON IDs 1,2,3, found $($groupIds -join ',')" }
     if ($versions.Count -ne 1) { throw "Expected RT_VERSION ID 1" }
     if ($manifests.Count -ne 1) { throw "Expected RT_MANIFEST ID 1" }
 
@@ -205,7 +205,7 @@ function Assert-ReleaseExe([string]$Path) {
     $exeSize = (Get-Item -LiteralPath $Path).Length
     Write-Host "  file:       $Path"
     Write-Host "  PE:         x64, subsystem 2 (GUI), .rsrc RVA 0x$('{0:X}' -f $pe.RsrcRva)"
-    Write-Host "  resources:  7 icons, group icon 1, version 1, manifest 1 (requireAdministrator)"
+    Write-Host "  resources:  21 icons in 3 groups (app + dark/light tray), version 1, manifest 1 (requireAdministrator)"
     Write-Host "  version:    $version ($($fileInfo.FileVersion))"
     Write-Host "  size:       $exeSize bytes"
 }
@@ -258,11 +258,11 @@ function Get-LegacyBrandToken {
 }
 
 function Assert-NoLegacyBrand {
-    param([string]$Root = '$Repo')
+    param([string]$Root = $ProjectRoot)
     $ErrorActionPreference = 'Stop'
     $all = Get-ChildItem -LiteralPath $Root -Recurse -File -Force
     $textFiles = @($all | Where-Object {
-        ($_.FullName -notmatch '\\\(target|dist|soak|\.git)\\' ) -and
+        ($_.FullName -notmatch '\\(target|dist|soak|\.git)\\' ) -and
         ($_.Extension -notin '.ico','.bin','.png','.rgb565','.exe','.zip','.pdb')
     })
     $bad = @()
@@ -279,14 +279,15 @@ function Assert-NoLegacyBrand {
 }
 
 # Check source tree and built exe before packaging
-Assert-NoLegacyBrand -Root '$Repo'
-$exePath = Join-Path '$Repo' 'target\release\kelv.exe'
+$RepoPath = $ProjectRoot
+Assert-NoLegacyBrand -Root $RepoPath
+$exePath = Join-Path $RepoPath 'target\release\kelv.exe'
 if (Test-Path -LiteralPath $exePath) {
     $bytes = [IO.File]::ReadAllBytes($exePath)
     $latin = [Text.Encoding]::GetEncoding(28591).GetString($bytes)
     $utf16 = [Text.Encoding]::Unicode.GetString($bytes)
-    if ($latin.IndexOf($legacyToken, [StringComparison]::OrdinalIgnoreCase) -ge 0 -
-        or $utf16.IndexOf($legacyToken, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+    if ($latin.IndexOf($legacyToken, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+        $utf16.IndexOf($legacyToken, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
         throw "Retired brand token found in $exePath"
     }
     Write-Host ("exe scan: {0} ({1} bytes) OK" -f $exePath, $bytes.Length)
@@ -295,7 +296,8 @@ if (Test-Path -LiteralPath $exePath) {
 # ---------------------------------------------------------------- packaging notice
 Write-Step "Packaging notice"
 Write-Host "  package:    unsigned (no code signing performed)"
-Write-Warning "Release packages are UNSIGNED; Windows SmartScreen or antivirus may warn. CPU temperature uses the external signed PawnIO driver (downloaded silently from namazso/PawnIO.Setup if missing) plus only the matching LGPL-2.1 module (AMDFamily17.bin for AMD Family 17h/19h/1Ah or IntelMSR.bin for Intel Family 6). GPU temperature uses one hardware-selected vendor user-mode library (NVAPI nvapi64.dll, AMD ADL atiadlxx.dll, or Intel IGCL ControlLib.dll) that is not bundled and adds no kernel driver or service. See drivers\README.md; set KELV_NO_CPU=1, --no-cpu, or --no-gpu to opt out."
+Write-Warning "Release packages are UNSIGNED; Windows SmartScreen or antivirus may warn."
+Write-Host "CPU temperature uses the external signed PawnIO driver (downloaded silently from namazso/PawnIO.Setup if missing) plus only the matching LGPL-2.1 module (AMDFamily17.bin for AMD Family 17h/19h/1Ah or IntelMSR.bin for Intel Family 6). GPU temperature uses one hardware-selected vendor user-mode library (NVAPI nvapi64.dll, AMD ADL atiadlxx.dll, or Intel IGCL ControlLib.dll) that is not bundled and adds no kernel driver or service. See drivers\README.md; set KELV_NO_CPU=1, --no-cpu, or --no-gpu to opt out."
 
 # ---------------------------------------------------------------- staging
 Write-Step "Stage release files"
@@ -333,7 +335,16 @@ foreach ($file in $stageFiles) {
 }
 
 # ---------------------------------------------------------------- brand guard (post-staging)
-Assert-NoLegacyBrand -Root '$stage'
+$stagePath = Join-Path $dist $stageName
+Assert-NoLegacyBrand -Root $stagePath
+
+# ---------------------------------------------------------------- staged executable check
+$stagedExe = Join-Path $stage 'kelv.exe'
+$sourceExeHash = Get-Sha256 $ExePath
+if ((Get-Sha256 $stagedExe) -ne $sourceExeHash) {
+    throw "Staged executable hash does not match the built executable."
+}
+Write-Host "  staged executable matches the built executable"
 
 # ---------------------------------------------------------------- zip + checksums
 Write-Step "Create zip and SHA256SUMS.txt"
@@ -383,12 +394,8 @@ try {
     $readStream.Dispose()
 }
 
-$stagedExe = Join-Path $stage 'kelv.exe'
+# Hash the final staged executable for SHA256SUMS.txt.
 $stagedExeHash = Get-Sha256 $stagedExe
-$sourceExeHash = Get-Sha256 $ExePath
-if ($stagedExeHash -ne $sourceExeHash) {
-    throw "Staged executable hash does not match the built executable."
-}
 $zipHash = Get-Sha256 $zipPath
 $sumsPath = Join-Path $dist 'SHA256SUMS.txt'
 Set-Content -LiteralPath $sumsPath -Encoding ASCII -Value @(

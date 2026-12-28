@@ -130,29 +130,6 @@ public static class KelvGenerator {
         }
     }
 
-    // Opaque 1-bit app tile: pure black ground with the white Kelvin Aperture
-    // mark. Carries its own background so it stays legible on both the dark
-    // taskbar and light Explorer surfaces without runtime theme adaptation.
-    static byte[] RenderTilePngBytes(int size) {
-        bool[,] mask = BuildTrayMask(size);
-
-        using (var bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb)) {
-            System.Drawing.Color bg = System.Drawing.Color.FromArgb(255, 0, 0, 0);
-            System.Drawing.Color fg = System.Drawing.Color.FromArgb(255, 255, 255, 255);
-
-            for (int py = 0; py < size; py++) {
-                for (int px = 0; px < size; px++) {
-                    bmp.SetPixel(px, py, mask[py, px] ? fg : bg);
-                }
-            }
-
-            using (var ms = new MemoryStream()) {
-                bmp.Save(ms, ImageFormat.Png);
-                return ms.ToArray();
-            }
-        }
-    }
-
     static void WriteIco(string path, int[] sizes, List<byte[]> pngChunks) {
         using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write))
         using (var bw = new BinaryWriter(fs)) {
@@ -185,7 +162,6 @@ public static class KelvGenerator {
         int[] sizes = { 16, 24, 32, 48, 64, 128, 256 };
         var whitePngs = new List<byte[]>();
         var blackPngs = new List<byte[]>();
-        var tilePngs = new List<byte[]>();
 
         foreach (int sz in sizes) {
             byte[] wBytes = RenderTrayPngBytes(sz, true);
@@ -195,15 +171,17 @@ public static class KelvGenerator {
             byte[] bBytes = RenderTrayPngBytes(sz, false);
             File.WriteAllBytes(Path.Combine(iconsDir, string.Format("kelv-tray-{0}-black.png", sz)), bBytes);
             blackPngs.Add(bBytes);
-
-            tilePngs.Add(RenderTilePngBytes(sz));
         }
 
         WriteIco(Path.Combine(iconsDir, "kelv-tray-white.ico"), sizes, whitePngs);
         WriteIco(Path.Combine(iconsDir, "kelv-tray-black.ico"), sizes, blackPngs);
-        // 7-entry opaque 1-bit tile icon used as assets/app.ico (build.rs embeds
-        // every entry as an RT_ICON; package-release.ps1 asserts 7 icons).
-        WriteIco(Path.Combine(iconsDir, "kelv-app.ico"), sizes, tilePngs);
+        // kelv-app.ico is the curated 9-entry high-quality app icon (16, 20, 24,
+        // 32, 40, 48, 64, 128, 256): white Kelvin Aperture mark on a black
+        // rounded tile with a thin white keyline ring, so the icon reads on both
+        // dark and light taskbar/Explorer surfaces. It is kept in icons/ and
+        // copied to assets/app.ico below; it is intentionally not regenerated
+        // here. build.rs embeds every entry as an RT_ICON; package-release.ps1
+        // asserts 9 app icons (21 RT_ICONs total).
     }
 
     // -------------------------------------------------------------------------
@@ -558,15 +536,23 @@ public static class KelvGenerator {
         }
     }
 
-    static bool[] Frame00Splash(int filledSegments) {
-        // Animated boot-hold splash: 96x96 canonical Kelvin Aperture + tracked KELV +
-        // 16 px STARTING + chunky 8-segment bar (0/8 -> 8/8 across hold).
+    static bool[] Frame00Splash(int fillStep) {
+        // Animated boot-hold splash: 96x96 canonical Kelvin Aperture + tracked KELV
+        // wordmark + continuous progress bar. No status text: the lockup and bar are
+        // vertically centered on the 240 px panel with equal 32 px top/bottom margins
+        // (mark rows 32..121, wordmark 142..165, bar 192..207). The bar is a 188x16
+        // outline (2 px border) whose 184x12 interior fills continuously at runtime;
+        // fillStep (0..8) selects the 1/8 preview snapshots for the frame sheets.
         bool[] buf = NewCanvas(false);
-        DrawCanonicalMark(buf, 160, 80, 96, true);
+        DrawCanonicalMark(buf, 160, 77, 96, true);
         int wordW = MeasureLetterspacedWidth("KELV", 34, 14, TF_REG);
         DrawLetterspacedStyle(buf, (W - wordW) / 2, 142, "KELV", 34, true, 14, 0, TF_REG);
-        DrawText(buf, 160, 186, "STARTING", 16, true, 1, 0);
-        DrawSegments(buf, 66, 208, true, filledSegments, false, 20, 16, 24);
+        StrokeRect(buf, 66, 192, 66 + 188 - 1, 192 + 16 - 1, 2, true);
+        int step = Math.Max(0, Math.Min(8, fillStep));
+        int fillPx = step * 184 / 8; // 23 px per 1/8 step
+        if (fillPx > 0) {
+            FillRect(buf, 68, 194, 68 + fillPx - 1, 194 + 12 - 1, true);
+        }
         return buf;
     }
 
@@ -901,7 +887,7 @@ public static class KelvGenerator {
             SaveFrameBundle(framesDir, item.Key, item.Value.Value);
         }
 
-        // Splash boot-hold sequence sheet: 0/8 through 8/8 (all 9 states at 1x)
+        // Splash boot-hold sequence sheet: 0/8 through 8/8 fill snapshots (all 9 states at 1x)
         int sCols = 3;
         int sRows = 3;
         int sPad = 10;
@@ -982,6 +968,9 @@ public static class KelvGenerator {
 Add-Type -TypeDefinition $csharp -ReferencedAssemblies PresentationCore, WindowsBase, System.Drawing
 
 [KelvGenerator]::GenerateIcons($IconsDir)
+$AppIco = Join-Path (Split-Path -Parent $Root) 'assets\app.ico'
+Copy-Item -LiteralPath (Join-Path $IconsDir 'kelv-app.ico') -Destination $AppIco -Force
+(Get-Item -LiteralPath $AppIco).LastWriteTime = Get-Date
 [KelvGenerator]::GenerateFrames($FramesDir)
 
 Write-Output "Generated icons in $IconsDir and frames in $FramesDir"

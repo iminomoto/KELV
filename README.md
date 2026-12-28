@@ -1,9 +1,5 @@
 # kelv
 
-<p align="center">
-  <img src="kelv-design/store-assets/kelv-black-on-white-2048.png" alt="kelv logo" width="256">
-</p>
-
 ### Temperatures, rendered in pure black & white — straight on your DeepCool LM360 panel.
 
 ![kelv dashboard frames](kelv-design/frames/contact-sheet.png)

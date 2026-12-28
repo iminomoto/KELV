@@ -22,7 +22,7 @@ shows.
 | **⚡ One binary, zero runtime GUI** | Native Rust + `windows-sys` only. No browser, no Node, no web server. |
 | **🛡️ Drivers stay put** | CPU reads go through the already-signed external **PawnIO** driver. GPU reads use vendor DLLs *already installed* by your graphics driver — loaded only when that GPU is actually selected. Nothing new is bundled as a kernel driver or service. |
 | **🧩 Graceful degradation** | Unsupported or unavailable hardware shows `--` — the rest of the panel, the tray, and other sensors keep working. |
-| **🔍 Verifiable by design** | `--self-test` never opens USB or installs drivers. `--dump-frame` / `--dump-splash` render reference frames offline. Release zips ship with `SHA256SUMS.txt`. |
+| **🔍 Verifiable by design** | `--self-test` never opens USB or installs drivers. `--dump-frame` / `--dump-splash` render reference frames offline. Releases ship `kelv.exe` with `SHA256SUMS.txt`. |
 
 ## 🖥️ What you see on the panel
 
@@ -72,7 +72,9 @@ cargo build --locked --release
 .\target\release\kelv.exe
 ```
 
-Or build a release zip + checksums:
+Downloaded `kelv.exe` from Releases installs itself on first run and appears in Settings → Apps → Installed apps, where it can be uninstalled.
+
+Or build the release exe + checksums:
 
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File .\scripts\package-release.ps1

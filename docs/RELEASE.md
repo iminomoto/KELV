@@ -39,8 +39,9 @@ remain unsigned until a trusted signing method is adopted (see
 powershell.exe -ExecutionPolicy Bypass -File .\scripts\package-release.ps1
 ```
 
-This produces a zip and `SHA256SUMS.txt`. The packaging script checks the
-source tree, brand consistency, and the built exe before zipping.
+This produces `kelv.exe` and `SHA256SUMS.txt` (exe-only; the exe installs
+itself). The packaging script checks the source tree, brand consistency, and
+the built exe before copying it out.
 
 ### CI
 

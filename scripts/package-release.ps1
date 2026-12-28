@@ -4,16 +4,17 @@ Builds, verifies, and packages kelv for Windows x64.
 
 .DESCRIPTION
 Runs the test suite and clippy, builds the release exe, verifies the PE
-headers/resources (GUI subsystem, embedded icon/version/manifest), stages the
-release files with the PawnIO module notices (AMDFamily17.bin / IntelMSR.bin),
-and writes a zip plus SHA256SUMS.txt. Packages are unsigned.
+headers/resources (GUI subsystem, embedded icon/version/manifest), and copies
+the single self-installing kelv.exe plus SHA256SUMS.txt. No zip or docs bundle
+is shipped: the exe installs itself, and documentation lives in the repo.
+Packages are unsigned.
 
 .PARAMETER SkipChecks
 Skip cargo test and clippy (the release build and artifact verification still
 run).
 
 .PARAMETER OutputDir
-Directory for the staged folder, zip, and SHA256SUMS.txt. Defaults to .\dist.
+Directory for kelv.exe and SHA256SUMS.txt. Defaults to .\dist.
 #>
 [CmdletBinding()]
 param(
@@ -299,116 +300,38 @@ Write-Host "  package:    unsigned (no code signing performed)"
 Write-Warning "Release packages are UNSIGNED; Windows SmartScreen or antivirus may warn."
 Write-Host "CPU temperature uses the external signed PawnIO driver (downloaded silently from namazso/PawnIO.Setup if missing) plus only the matching LGPL-2.1 module (AMDFamily17.bin for AMD Family 17h/19h/1Ah or IntelMSR.bin for Intel Family 6). GPU temperature uses one hardware-selected vendor user-mode library (NVAPI nvapi64.dll, AMD ADL atiadlxx.dll, or Intel IGCL ControlLib.dll) that is not bundled and adds no kernel driver or service. See drivers\README.md; set KELV_NO_CPU=1, --no-cpu, or --no-gpu to opt out."
 
-# ---------------------------------------------------------------- staging
-Write-Step "Stage release files"
+# ---------------------------------------------------------------- output: exe only
+Write-Step "Copy release exe and write SHA256SUMS.txt"
 $dist = [System.IO.Path]::GetFullPath($OutputDir)
 if (-not (Test-Path -LiteralPath $dist)) {
     New-Item -ItemType Directory -Path $dist -Force | Out-Null
 }
-$stageName = "kelv-v$version-win64"
-$stage = Join-Path $dist $stageName
-if (Test-Path -LiteralPath $stage) {
-    Remove-Item -LiteralPath $stage -Recurse -Force
+# Remove any stale zip/staged bundle from earlier runs.
+$stale = Join-Path $dist "kelv-v$version-win64"
+if (Test-Path -LiteralPath $stale) {
+    Remove-Item -LiteralPath $stale -Recurse -Force
 }
-New-Item -ItemType Directory -Path (Join-Path $stage 'docs'), (Join-Path $stage 'drivers') -Force | Out-Null
-
-$stageFiles = @(
-    @{ Source = $ExePath;                                           Target = 'kelv.exe' },
-    @{ Source = (Join-Path $ProjectRoot 'README.md');                Target = 'README.md' },
-    @{ Source = (Join-Path $ProjectRoot 'ROADMAP.md');               Target = 'ROADMAP.md' },
-    @{ Source = (Join-Path $ProjectRoot 'LICENSE');                  Target = 'LICENSE' },
-    @{ Source = (Join-Path $ProjectRoot 'docs\RELEASE.md');          Target = 'docs\RELEASE.md' },
-    @{ Source = (Join-Path $ProjectRoot 'drivers\README.md');        Target = 'drivers\README.md' },
-    @{ Source = (Join-Path $ProjectRoot 'drivers\PawnIO-Modules-COPYING.txt'); Target = 'drivers\PawnIO-Modules-COPYING.txt' }
-)
-foreach ($file in $stageFiles) {
-    if (-not (Test-Path -LiteralPath $file.Source)) {
-        throw "Missing release input: $($file.Source)"
-    }
-    $targetPath = Join-Path $stage $file.Target
-    $targetDir = Split-Path -Parent $targetPath
-    if (-not (Test-Path -LiteralPath $targetDir)) {
-        New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
-    }
-    Copy-Item -LiteralPath $file.Source -Destination $targetPath -Force
-    Write-Host "  + $($file.Target)"
+$staleZip = Join-Path $dist "kelv-v$version-win64.zip"
+if (Test-Path -LiteralPath $staleZip) {
+    Remove-Item -LiteralPath $staleZip -Force
 }
-
-# ---------------------------------------------------------------- brand guard (post-staging)
-$stagePath = Join-Path $dist $stageName
-Assert-NoLegacyBrand -Root $stagePath
-
-# ---------------------------------------------------------------- staged executable check
-$stagedExe = Join-Path $stage 'kelv.exe'
-$sourceExeHash = Get-Sha256 $ExePath
-if ((Get-Sha256 $stagedExe) -ne $sourceExeHash) {
-    throw "Staged executable hash does not match the built executable."
+$outExe = Join-Path $dist 'kelv.exe'
+Copy-Item -LiteralPath $ExePath -Destination $outExe -Force
+if ((Get-Sha256 $outExe) -ne (Get-Sha256 $ExePath)) {
+    throw "Copied executable hash does not match the built executable."
 }
-Write-Host "  staged executable matches the built executable"
+Write-Host "  + kelv.exe"
 
-# ---------------------------------------------------------------- zip + checksums
-Write-Step "Create zip and SHA256SUMS.txt"
-Add-Type -AssemblyName System.IO.Compression
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zipPath = Join-Path $dist "$stageName.zip"
-if (Test-Path -LiteralPath $zipPath) {
-    Remove-Item -LiteralPath $zipPath -Force
-}
-$stream = [System.IO.File]::Open($zipPath, [System.IO.FileMode]::CreateNew)
-try {
-    $archive = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Create, $false)
-    try {
-        $files = Get-ChildItem -LiteralPath $stage -Recurse -File | Sort-Object FullName
-        foreach ($file in $files) {
-            $relative = $file.FullName.Substring($stage.Length + 1).Replace('\', '/')
-            $entry = $archive.CreateEntry("$stageName/$relative", [System.IO.Compression.CompressionLevel]::Optimal)
-            $input = [System.IO.File]::OpenRead($file.FullName)
-            try {
-                $output = $entry.Open()
-                try { $input.CopyTo($output) } finally { $output.Dispose() }
-            } finally {
-                $input.Dispose()
-            }
-        }
-    } finally {
-        $archive.Dispose()
-    }
-} finally {
-    $stream.Dispose()
-}
-
-$readStream = [System.IO.File]::OpenRead($zipPath)
-try {
-    $readArchive = New-Object System.IO.Compression.ZipArchive($readStream, [System.IO.Compression.ZipArchiveMode]::Read, $false)
-    try {
-        foreach ($entry in $readArchive.Entries) {
-            if ($entry.FullName.Contains('\')) {
-                throw "Zip entry uses a backslash: $($entry.FullName)"
-            }
-        }
-        Write-Host "  entries:    $($readArchive.Entries.Count)"
-    } finally {
-        $readArchive.Dispose()
-    }
-} finally {
-    $readStream.Dispose()
-}
-
-# Hash the final staged executable for SHA256SUMS.txt.
-$stagedExeHash = Get-Sha256 $stagedExe
-$zipHash = Get-Sha256 $zipPath
+$exeHash = Get-Sha256 $outExe
 $sumsPath = Join-Path $dist 'SHA256SUMS.txt'
 Set-Content -LiteralPath $sumsPath -Encoding ASCII -Value @(
-    "$zipHash  $stageName.zip",
-    "$stagedExeHash  $stageName/kelv.exe"
+    "$exeHash  kelv.exe"
 )
 
 Write-Host ""
-Write-Host "Release package ready:"
+Write-Host "Release ready:"
 Write-Host "  version:    $version"
-Write-Host "  stage:      $stage"
-Write-Host "  zip:        $zipPath ($((Get-Item -LiteralPath $zipPath).Length) bytes)"
-Write-Host "  zip sha256: $zipHash"
-Write-Host "  exe sha256: $stagedExeHash"
+Write-Host "  exe:        $outExe ($((Get-Item -LiteralPath $outExe).Length) bytes)"
+Write-Host "  exe sha256: $exeHash"
 Write-Host "  checksums:  $sumsPath"
 Write-Host "  package:    unsigned"

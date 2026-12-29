@@ -218,7 +218,6 @@ impl TextLayer {
             (92.0, _) => (FontKind::Temp92, FontKind::Unit92),
             (86.0, _) => (FontKind::Temp86, FontKind::Unit86),
             (80.0, _) => (FontKind::Temp80, FontKind::Unit80),
-            (96.0, _) => (FontKind::Temp96, FontKind::Unit96),
             _ => (FontKind::Temp92, FontKind::Unit92),
         };
         let text = value.map_or("--".to_owned(), |v| v.to_string());

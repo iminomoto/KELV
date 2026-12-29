@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $IconsDir = Join-Path $Root 'icons'
@@ -564,19 +564,6 @@ public static class KelvGenerator {
         return buf;
     }
 
-    static bool[] Frame02Minimal() {
-        // True Minimal: 2 elements only, full-height 160x240 split halves, 112 px temperatures
-        bool[] buf = NewCanvas(true);
-        FillRect(buf, 0, 0, 159, 239, true);
-        DrawLetterspaced(buf, 8, 20, "CPU", 22, false, 5, 0);
-        DrawTemp(buf, 80, 138, "62", 112, 28, 52, false, false);
-
-        FillRect(buf, 160, 0, 319, 239, false);
-        DrawLetterspaced(buf, 168, 20, "GPU", 22, true, 5, 0);
-        DrawTemp(buf, 240, 138, "54", 112, 28, 52, true, false);
-        return buf;
-    }
-
     static bool[] Frame03WarningGpu() {
         bool[] buf = NewCanvas(true);
         DrawHalf(buf, 0, true, false, "CPU", "42%", "62", 92, 24, 50, null, false, 8, 152, 16, 80, 120);
@@ -872,7 +859,6 @@ public static class KelvGenerator {
         var specs = new List<KeyValuePair<string, KeyValuePair<string, bool[]>>> {
             new KeyValuePair<string, KeyValuePair<string, bool[]>>("00-splash", new KeyValuePair<string, bool[]>("00 SPLASH BOOT-HOLD (5/8)", Frame00Splash(5))),
             new KeyValuePair<string, KeyValuePair<string, bool[]>>("01-main", new KeyValuePair<string, bool[]>("01 MAIN F 92PX", Frame01Main())),
-            new KeyValuePair<string, KeyValuePair<string, bool[]>>("02-minimal", new KeyValuePair<string, bool[]>("02 MINIMAL PURE 112PX", Frame02Minimal())),
             new KeyValuePair<string, KeyValuePair<string, bool[]>>("03-warning-gpu", new KeyValuePair<string, bool[]>("03 WARNING GPU 78C", Frame03WarningGpu())),
             new KeyValuePair<string, KeyValuePair<string, bool[]>>("04-critical", new KeyValuePair<string, bool[]>("04 CRITICAL CPU >=85C", Frame04Critical())),
             new KeyValuePair<string, KeyValuePair<string, bool[]>>("05-calibration", new KeyValuePair<string, bool[]>("05 CALIBRATION", Frame05Calibration())),

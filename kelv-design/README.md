@@ -53,12 +53,9 @@ The single source of truth for the visual system of **kelv** on the
    (`r = 9.5`, `stroke = 3.6`, `butt` caps, tapered polygon needle,
    3.4 × 3.4 square pivot) and added proper clearspace to
    `kelv-mark-on-*.svg`.
-4. **Differentiated `02-minimal`:** Cut load % and the RAM band completely
-   so `02-minimal` uses full-height 160×240 split halves with 112 px
-   temperatures (2 elements instead of 6).
-5. **Fixed `100°C` squishing & Stale spine clearance:** Added
+4. **Fixed `100°C` squishing & Stale spine clearance:** Added
    natural-aspect 3-digit scale tokens (`TEMP_MAIN_3DIGIT = 76`,
-   `TEMP_CRITICAL_3DIGIT = 68`, `TEMP_MINIMAL_3DIGIT = 88`,
+   `TEMP_CRITICAL_3DIGIT = 68`,
    `STALE_TEMP_3DIGIT = 72`) and shifted Stale half centers 4 px outward
    (76 / 244) so `100°C` clears the 16 px central spine cleanly.
 6. **Per-component thermal thresholds:** Replaced the single 80/95 °C
@@ -127,7 +124,7 @@ Intentionally left out of this design & asset pass:
 - **CPU & GPU load % telemetry:** Extending `Snapshot` (`src/sensors.rs`)
   with `GetSystemTimes` CPU utilization and vendor GPU utilization
   (`nvapi64.dll`, `atiadlxx.dll`, `ControlLib.dll`).
-- **Tray view switching:** Adding Main / Minimal / Graph / Calibration
+- **Tray view switching:** Adding Main / Graph / Calibration
   mode selection and info/details exposure via `src/tray.rs` (since the
   LM360 has no physical buttons/touch).
 

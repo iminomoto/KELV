@@ -56,14 +56,6 @@ pub const HALF_GAP_H: u32 = 16;
 pub const TEMP_ZONE_H: u32 = 116;
 pub const HALF_PAD_BOTTOM: u32 = 16;
 
-// True Minimal layout: cuts load % and RAM band completely so temperatures
-// dominate full-height 160x240 split halves (2 elements total).
-pub const MINIMAL_ZONE_H: u32 = PANEL_H;
-pub const MINIMAL_PAD_TOP: u32 = 20;
-pub const MINIMAL_LABEL_ZONE_H: u32 = 28;
-pub const MINIMAL_DIGIT_SLOT: u32 = 52; // 2-digit at TEMP_MINIMAL (112 px)
-pub const MINIMAL_DIGIT_SLOT_3DIGIT: u32 = 39; // 3-digit at TEMP_MINIMAL_3DIGIT (88 px)
-
 // Polish F type alignment.
 pub const LABEL_LETTERSPACING: u32 = 5;
 pub const LOAD_PCT_COLUMN_X: u32 = 152; // half-local right edge
@@ -100,18 +92,14 @@ pub const fn ram_filled_segments(pct: u32) -> u32 {
 }
 
 pub const MAIN_ELEMENT_COUNT: u32 = 6;
-pub const MINIMAL_ELEMENT_COUNT: u32 = 2;
 
 // Type scale (px, panel space). Hard floor: LABEL_FLOOR = 16 px.
 // Native Windows reference font: Bahnschrift Condensed Bold (or DIN Condensed).
-pub const TEMP_MINIMAL: u32 = 112; // Minimal full-height split temperatures
-pub const TEMP_MINIMAL_3DIGIT: u32 = 88; // Minimal 3-digit natural scale
 pub const TEMP_MAIN_WARNING: u32 = 92; // Main + Warning 2-digit temperatures
 pub const TEMP_MAIN_3DIGIT: u32 = 76; // Main + Warning 3-digit natural scale (no squish)
 pub const TEMP_CRITICAL: u32 = 80; // Critical 2-digit under banner
 pub const TEMP_CRITICAL_3DIGIT: u32 = 68; // Critical 3-digit natural scale
 pub const TEMP_UNIT_TYPE: u32 = 24; // cap-aligned degC unit at 92 px
-pub const TEMP_UNIT_MINIMAL: u32 = 28; // cap-aligned degC unit at 112 px
 pub const LOAD_TYPE: u32 = 22; // load label + % columns, bold, type only
 pub const RAM_LABEL: u32 = 20; // "RAM" + exact %
 pub const ALERT_BANNER: u32 = 19; // Critical banner
@@ -321,7 +309,6 @@ pub const fn checker_on(x: u32, y: u32) -> bool {
 // Compile-time invariants.
 const _: () = assert!(HALF_W * 2 == PANEL_W);
 const _: () = assert!(SPLIT_ZONE_H + RAM_BAND_H == PANEL_H);
-const _: () = assert!(MINIMAL_ZONE_H == PANEL_H);
 const _: () = assert!(HALF_PAD_X * 2 + HALF_CONTENT_W == HALF_W);
 const _: () = assert!(
     HALF_PAD_TOP + LOAD_ZONE_H + HALF_GAP_H + TEMP_ZONE_H + HALF_PAD_BOTTOM == SPLIT_ZONE_H
@@ -372,7 +359,6 @@ const _: () = assert!(splash_step_fill_px(5) == 115 && splash_step_fill_px(8) ==
 
 // Type & slot invariants.
 const _: () = assert!(LABEL_FLOOR == 16);
-const _: () = assert!(TEMP_MINIMAL > TEMP_MAIN_WARNING);
 const _: () = assert!(TEMP_MAIN_3DIGIT < TEMP_MAIN_WARNING);
 const _: () = assert!(TEMP_CRITICAL_3DIGIT < TEMP_CRITICAL);
 const _: () = assert!(TEMP_UNIT_TYPE >= LABEL_FLOOR && ALERT_BANNER >= LABEL_FLOOR);
@@ -381,7 +367,6 @@ const _: () = assert!(NO_SIGNAL_HALF_TAG_SIZE >= LABEL_FLOOR && NO_SIGNAL_SUB_SI
 const _: () = assert!(LOAD_PCT_COLUMN_X + HALF_PAD_X == HALF_W);
 const _: () = assert!(TEMP_DIGIT_SLOT * 2 + TEMP_UNIT_GAP + TEMP_UNIT_W <= HALF_CONTENT_W);
 const _: () = assert!(TEMP_DIGIT_SLOT_3DIGIT * 3 + TEMP_UNIT_GAP + TEMP_UNIT_W_3DIGIT <= HALF_CONTENT_W);
-const _: () = assert!(MINIMAL_DIGIT_SLOT_3DIGIT * 3 + TEMP_UNIT_GAP + TEMP_UNIT_W_3DIGIT <= HALF_CONTENT_W);
 const _: () = assert!(
     STALE_CPU_CENTER_X + (STALE_SLOT_3DIGIT * 3 + TEMP_UNIT_GAP + TEMP_UNIT_W) / 2
         < (PANEL_W - STALE_SPINE_W) / 2

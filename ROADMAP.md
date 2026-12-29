@@ -1,6 +1,6 @@
 # Roadmap
 
-## Now — v0.6.0
+## Now — v0.6.1
 
 - Windows x64, native Rust, GNU toolchain.
 - 1-bit LM360 dashboard (Main, Warning, Critical, Calibration,

@@ -233,24 +233,22 @@ pub enum FontKind {
     Temp92 = 6,
     Temp86 = 7,
     Temp80 = 8,
-    Temp96 = 9,
-    Temp72 = 10,
-    Unit92 = 11,
-    Unit86 = 12,
-    Unit80 = 13,
-    Unit96 = 14,
-    Unit72 = 15,
-    RamLabel = 16,
-    RamPct = 17,
-    Tag = 18,
-    Banner = 19,
-    Stale = 20,
+    Temp72 = 9,
+    Unit92 = 10,
+    Unit86 = 11,
+    Unit80 = 12,
+    Unit72 = 13,
+    RamLabel = 14,
+    RamPct = 15,
+    Tag = 16,
+    Banner = 17,
+    Stale = 18,
 }
 
-const FONT_COUNT: usize = 21;
+const FONT_COUNT: usize = 19;
 const FONT_SIZES: [f32; FONT_COUNT] = [
-    12.0, 38.0, 13.0, 44.0, 13.0, 22.0, 92.0, 86.0, 80.0, 96.0, 72.0, 31.0, 29.0, 27.0,
-    33.0, 24.0, 22.0, 22.0, 16.0, 17.0, 16.0,
+    12.0, 38.0, 13.0, 44.0, 13.0, 22.0, 92.0, 86.0, 80.0, 72.0, 31.0, 29.0, 27.0,
+    24.0, 22.0, 22.0, 16.0, 17.0, 16.0,
 ];
 
 pub struct CachedText {

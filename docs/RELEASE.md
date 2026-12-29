@@ -1,5 +1,19 @@
 # Release notes
 
+## v0.6.1
+
+Minimal mode was removed entirely:
+
+- The tray minimal switch and the firmware zen screen command it replaced
+  are gone; the dashboard now only renders Main / Warning / Critical /
+  Stale states.
+- `State::Minimal`, `Dashboard::set_minimal` and `--dump-minimal` were
+  removed from the renderer and CLI, and the unused 96 px font variants
+  (Temp96 / Unit96) were dropped.
+- The `02-minimal` reference frame was removed from `kelv-design`
+  (tokens, asset generator, README, and frame files); the frame set is
+  now 10 frames.
+
 ## v0.6.0
 
 Load telemetry landed on the dashboard:

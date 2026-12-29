@@ -1,5 +1,18 @@
 # Release notes
 
+## v0.6.0
+
+Load telemetry landed on the dashboard:
+
+- **CPU load %** from `GetSystemTimes` deltas — busy share with idle time
+  excluded from the kernel total (matches Task Manager within a percent).
+- **GPU load % for NVIDIA** from the NVAPI periodic utilization callback
+  (graphics domain, sampled every second).
+- **GPU load % for AMD / Intel** from vendor-independent PDH `GPU Engine`
+  utilization counters, summed across engine instances.
+- Unavailable loads show `--%`; temperatures and the rest of the panel keep
+  working.
+
 ## v0.5.0
 
 The first public release of **kelv** — a native Rust monitor for the

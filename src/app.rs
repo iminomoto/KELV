@@ -81,7 +81,7 @@ impl Control {
 
 /// Same ownership model as the C# app: one worker owns USB, renderer and sensors.
 pub fn stream_loop(control: Control, usb_enabled: bool, cpu_enabled: bool, gpu_enabled: bool) {
-    let sensors = Sensors::with_options(gpu_enabled, cpu_enabled, true);
+    let mut sensors = Sensors::with_options(gpu_enabled, cpu_enabled, true);
     crate::logging::install(&format!("stream: {}", sensors.cpu_status()));
     crate::logging::install(&format!("stream: {}", sensors.gpu_status()));
     let mut snapshot = sensors.sample();
@@ -210,7 +210,7 @@ fn send_zen_temperature(display: &Display, snapshot: &Snapshot) -> std::io::Resu
 pub fn run_benchmark(seconds: u64, use_gpu: bool, use_cpu: bool) {
     let (memory_before, private_before) = metrics::memory_mib();
     let load_started = Instant::now();
-    let sensors = Sensors::with_options(use_gpu, use_cpu, false);
+    let mut sensors = Sensors::with_options(use_gpu, use_cpu, false);
     let load_elapsed = load_started.elapsed();
     let (memory_after, private_after) = metrics::memory_mib();
     println!("GPU provider:    {}", sensors.gpu_status());
@@ -322,9 +322,11 @@ pub fn run_benchmark(seconds: u64, use_gpu: bool, use_cpu: bool) {
     println!("working set:        {working_set:.2} MiB");
     println!("private memory:     {private:.2} MiB");
     println!(
-        "last sample:        CPU {:?}, GPU {:?}, RAM {:.1}% ({:.1}/{:.1} GB)",
+        "last sample:        CPU {:?} ({:?}%), GPU {:?} ({:?}%), RAM {:.1}% ({:.1}/{:.1} GB)",
         snapshot.cpu_c,
+        snapshot.cpu_load,
         snapshot.gpu_c,
+        snapshot.gpu_load,
         snapshot.ram_pct,
         snapshot.ram_used_gb,
         snapshot.ram_total_gb

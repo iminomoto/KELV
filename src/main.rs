@@ -11,7 +11,7 @@ mod cpu;
 mod deploy;
 mod display;
 mod frame;
-mod geometry;
+
 mod gpu;
 mod igcl;
 mod instance;
@@ -20,6 +20,7 @@ mod logging;
 mod metrics;
 mod nvidia;
 mod pawnio;
+mod pdh;
 mod protocol;
 mod renderer;
 mod sensors;
@@ -77,6 +78,13 @@ fn run() -> i32 {
                 .map(String::as_str)
                 .unwrap_or("kelv-frame.bmp");
             dump_frame(path)
+        }
+        Some("--dump-minimal") => {
+            let path = arguments
+                .get(1)
+                .map(String::as_str)
+                .unwrap_or("kelv-minimal.bmp");
+            dump_minimal(path)
         }
         Some("--dump-splash") => {
             let path = arguments
@@ -279,7 +287,7 @@ fn self_test(cpu_enabled: bool, gpu_enabled: bool) -> i32 {
         && protocol::crc16_xmodem(&zen[3..7]) == u16::from_le_bytes([zen[7], zen[8]]);
     report("zen command packet", zen_ok, &mut failures);
 
-    let sensors = Sensors::with_options(gpu_enabled, cpu_enabled, false);
+    let mut sensors = Sensors::with_options(gpu_enabled, cpu_enabled, false);
     let snapshot = sensors.sample();
     report(
         "Win32 RAM provider",
@@ -376,6 +384,8 @@ fn dump_frame(path: &str) -> i32 {
     let mut sample = Snapshot {
         cpu_c: Some(82.0),
         gpu_c: Some(78.0),
+        cpu_load: None,
+        gpu_load: None,
         ram_pct: 38.0,
         ram_used_gb: 12.4,
         ram_total_gb: 32.0,
@@ -386,6 +396,34 @@ fn dump_frame(path: &str) -> i32 {
     sample.cpu_c = Some(53.0);
     sample.gpu_c = Some(44.0);
     dashboard.push(&sample, true);
+    let frame = dashboard.render().to_vec();
+    match write_bmp(path, &frame) {
+        Ok(()) => {
+            println!("wrote {path}");
+            0
+        }
+        Err(error) => {
+            eprintln!("failed to write {path}: {error}");
+            1
+        }
+    }
+}
+
+fn dump_minimal(path: &str) -> i32 {
+    let mut dashboard = Dashboard::new();
+    let sample = Snapshot {
+        cpu_c: Some(53.0),
+        gpu_c: Some(44.0),
+        cpu_load: None,
+        gpu_load: None,
+        ram_pct: 38.0,
+        ram_used_gb: 12.4,
+        ram_total_gb: 32.0,
+        gpu_name: None,
+    };
+    dashboard.push(&sample, true);
+    dashboard.set_minimal(true);
+    dashboard.invalidate();
     let frame = dashboard.render().to_vec();
     match write_bmp(path, &frame) {
         Ok(()) => {
@@ -480,6 +518,8 @@ fn print_help() {
             "                             Same benchmark without the CPU driver\n",
             "  kelv --dump-frame out.bmp\n",
             "                             Render the reference dashboard to a 24-bit BMP (development)\n",
+            "  kelv --dump-minimal out.bmp\n",
+            "                             Render the minimal (96 px temps) dashboard to a 24-bit BMP\n",
             "  kelv --dump-splash out.bmp [0..8]\n",
             "                             Render the KELV boot splash (default step 5/8) to a 24-bit BMP\n",
             "  kelv --version       Print version\n",

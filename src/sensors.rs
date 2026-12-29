@@ -6,12 +6,15 @@ use crate::amd::AmdCpu;
 use crate::cpu::{CpuIdentity, CpuKind};
 use crate::gpu::{self, AdapterInfo, GpuProvider};
 use crate::intel::IntelCpu;
+use crate::pdh::{self, GpuLoad, SystemTimes};
 use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     pub cpu_c: Option<f32>,
     pub gpu_c: Option<f32>,
+    pub cpu_load: Option<f32>,
+    pub gpu_load: Option<f32>,
     pub ram_pct: f32,
     pub ram_used_gb: f32,
     pub ram_total_gb: f32,
@@ -23,6 +26,8 @@ impl Default for Snapshot {
         Self {
             cpu_c: None,
             gpu_c: None,
+            cpu_load: None,
+            gpu_load: None,
             ram_pct: 0.0,
             ram_used_gb: 0.0,
             ram_total_gb: 0.0,
@@ -67,6 +72,8 @@ fn loaded_cpu(cpu: CpuProvider) -> (Option<CpuProvider>, String) {
 pub struct Sensors {
     cpu: Option<CpuProvider>,
     gpu: Option<GpuProvider>,
+    gpu_load: Option<GpuLoad>,
+    cpu_times: Option<SystemTimes>,
     cpu_status: String,
     gpu_status: String,
 }
@@ -102,10 +109,19 @@ impl Sensors {
         };
 
         let gpu_init = gpu::load_from_inventory(gpu_enabled, adapters.as_deref().unwrap_or(&[]));
+        // NVIDIA GPU load comes from the periodic utilization callback
+        // registered at load time; PDH GPU Engine counters are the fallback
+        // for other providers, gated on the same GPU enable flag.
+        let gpu_load = match &gpu_init.provider {
+            Some(GpuProvider::Nvidia(_)) => None,
+            _ => gpu_enabled.then(GpuLoad::new).flatten(),
+        };
 
         Self {
             cpu,
             gpu: gpu_init.provider,
+            gpu_load,
+            cpu_times: None,
             cpu_status,
             gpu_status: gpu_init.status,
         }
@@ -127,7 +143,7 @@ impl Sensors {
         self.cpu.as_ref()
     }
 
-    pub fn sample(&self) -> Snapshot {
+    pub fn sample(&mut self) -> Snapshot {
         let mut snapshot = Snapshot {
             gpu_name: self.gpu_name().map(str::to_owned),
             ..Snapshot::default()
@@ -151,6 +167,31 @@ impl Sensors {
             snapshot.cpu_c = cpu.temperature_c();
         }
 
+        // CPU utilization from GetSystemTimes deltas (first sample only
+        // establishes the baseline, so it reports no load yet).
+        match self.cpu_times {
+            Some(prev) => {
+                if let Some(next) = pdh::read_system_times() {
+                    snapshot.cpu_load = pdh::cpu_load_percent(prev, next);
+                    self.cpu_times = Some(next);
+                }
+            }
+            None => {
+                self.cpu_times = pdh::read_system_times();
+            }
+        }
+
+        match &self.gpu {
+            Some(GpuProvider::Nvidia(provider)) => {
+                snapshot.gpu_load = provider.utilization_percent();
+            }
+            _ => {
+                if let Some(gpu_load) = &mut self.gpu_load {
+                    snapshot.gpu_load = gpu_load.load();
+                }
+            }
+        }
+
         snapshot
     }
 }
@@ -160,8 +201,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn gpu_load_after_two_live_samples() {
+        let mut sensors = Sensors::with_options(true, true, false);
+        eprintln!("gpu_status={}", sensors.gpu_status());
+        let first = sensors.sample();
+        eprintln!("sample1 gpu_load={:?} cpu_load={:?}", first.gpu_load, first.cpu_load);
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let second = sensors.sample();
+        eprintln!("sample2 gpu_load={:?} cpu_load={:?}", second.gpu_load, second.cpu_load);
+    }
+
+    #[test]
     fn disabled_providers_report_disabled_without_opening_drivers() {
-        let sensors = Sensors::with_options(false, false, false);
+        let mut sensors = Sensors::with_options(false, false, false);
         assert_eq!(sensors.gpu_status(), "GPU provider disabled");
         assert_eq!(sensors.cpu_status(), "CPU provider disabled");
         assert!(sensors.cpu().is_none());

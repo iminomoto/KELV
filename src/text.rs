@@ -1,4 +1,4 @@
-﻿//! GDI+ text rasterization into cached 1-bit bitmaps.
+//! GDI+ text rasterization into cached 1-bit bitmaps.
 //!
 //! The dashboard type is Segoe UI Bold, matching the C# GDI+ renderer. GDI+ is
 //! loaded dynamically (no import library / dlltool needed) and is only called
@@ -221,19 +221,37 @@ fn api() -> Option<&'static Api> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Label/Value/Unit/RamValue/Used are exercised only by the metric tests.
+#[allow(dead_code)]
 pub enum FontKind {
     Label = 0,
     Value = 1,
-    WideValue = 2,
-    Unit = 3,
-    WideUnit = 4,
-    RamValue = 5,
-    RamUnit = 6,
-    Used = 7,
+    Unit = 2,
+    RamValue = 3,
+    Used = 4,
+    Header = 5,
+    Temp92 = 6,
+    Temp86 = 7,
+    Temp80 = 8,
+    Temp96 = 9,
+    Temp72 = 10,
+    Unit92 = 11,
+    Unit86 = 12,
+    Unit80 = 13,
+    Unit96 = 14,
+    Unit72 = 15,
+    RamLabel = 16,
+    RamPct = 17,
+    Tag = 18,
+    Banner = 19,
+    Stale = 20,
 }
 
-const FONT_COUNT: usize = 8;
-const FONT_SIZES: [f32; FONT_COUNT] = [12.0, 38.0, 31.0, 13.0, 11.0, 44.0, 20.0, 13.0];
+const FONT_COUNT: usize = 21;
+const FONT_SIZES: [f32; FONT_COUNT] = [
+    12.0, 38.0, 13.0, 44.0, 13.0, 22.0, 92.0, 86.0, 80.0, 96.0, 72.0, 31.0, 29.0, 27.0,
+    33.0, 24.0, 22.0, 22.0, 16.0, 17.0, 16.0,
+];
 
 pub struct CachedText {
     left: i32,
@@ -274,6 +292,50 @@ impl CachedText {
             for col in 0..self.w {
                 if self.bits[base + col as usize] != 0 {
                     frame.pixel(self.left + col, self.top + row, ink);
+                }
+            }
+        }
+    }
+
+    /// Blits only the outline of the cached ink (stale hollow numerals):
+    /// interior pixels whose four neighbours are all ink are skipped.
+    pub fn blit_hollow(&self, frame: &mut Frame, ink: bool) {
+        if self.w == 0 || self.h == 0 {
+            return;
+        }
+        let is_ink = |x: i32, y: i32| -> bool {
+            x >= 0 && y >= 0 && x < self.w && y < self.h
+                && self.bits[(y * self.w + x) as usize] != 0
+        };
+        for row in 0..self.h {
+            for col in 0..self.w {
+                if !is_ink(col, row) {
+                    continue;
+                }
+                if is_ink(col - 1, row)
+                    && is_ink(col + 1, row)
+                    && is_ink(col, row - 1)
+                    && is_ink(col, row + 1)
+                {
+                    continue;
+                }
+                frame.pixel(self.left + col, self.top + row, ink);
+            }
+        }
+    }
+
+    /// Blits the cached ink rotated -90 degrees about (pivot_x, pivot_y),
+    /// so the text reads bottom-to-top (the stale spine).
+    pub fn blit_rotated(&self, frame: &mut Frame, pivot_x: i32, pivot_y: i32, ink: bool) {
+        if self.w == 0 || self.h == 0 {
+            return;
+        }
+        for row in 0..self.h {
+            for col in 0..self.w {
+                if self.bits[(row * self.w + col) as usize] != 0 {
+                    let x = pivot_x + row - self.h / 2;
+                    let y = pivot_y - col + self.w / 2;
+                    frame.pixel(x, y, ink);
                 }
             }
         }
@@ -460,6 +522,7 @@ impl TextEngine {
 
     /// Measures the tracked-label width: sum of glyph advances + tracking, minus
     /// the trailing tracking after the last glyph (matches `CreateLabel`).
+    #[cfg(test)]
     pub fn measure_tracked(&self, text: &str, tracking: f32) -> f32 {
         let mut total = 0.0f32;
         let mut glyph: Vec<u16> = Vec::with_capacity(2);
@@ -506,6 +569,7 @@ impl TextEngine {
 
     /// Renders a tracked label glyph-by-glyph starting at (x, y), matching the
     /// C# `DrawCenteredLabel` / `DrawLeftLabel` loop.
+    #[cfg(test)]
     pub fn render_tracked_at(
         &mut self,
         text: &str,
@@ -741,6 +805,14 @@ mod tests {
         let label = engine.render_tracked_at("CPU", 1.2, 10.0, 10.0);
         assert!(engine.measure_tracked("CPU", 1.2) > 0.0);
         assert!(label.ink_pixels() > 0);
+    }
+
+    #[test]
+    fn temp92_renders_ink() {
+        let mut engine = TextEngine::new().expect("GDI+ text engine should initialize");
+        let text = engine.render_at(FontKind::Temp92, "40", 12.0, 84.0);
+        assert!(text.ink_pixels() > 0, "Temp92 drew no ink");
+        assert!(engine.measure(FontKind::Temp92, "40") > 0.0);
     }
 
     #[test]

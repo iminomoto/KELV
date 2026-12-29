@@ -10,7 +10,7 @@ streams CPU and GPU temperatures onto the panel in crisp **1-bit** — every
 frame is exactly black or white, so what you see is exactly what the panel
 shows.
 
-> **v0.5.0 · Windows x64 · Rust (GNU toolchain) · MIT**
+> **v0.6.0 · Windows x64 · Rust (GNU toolchain) · MIT**
 
 ---
 
@@ -32,7 +32,7 @@ The design system is a single, pixel-exact visual language — **Split + Polish 
 + Semantic Clean + Polished Graph** — built on hard 1-bit edges and a strict
 16 px minimum for every label:
 
-- **Main** — CPU and GPU temperatures, split halves, tabular digits that never shift.
+- **Main** — CPU and GPU temperatures and load %, split halves, tabular digits that never shift.
 - **Minimal** — two full-height halves, huge 112 px temperatures.
 - **Warning / Critical** — the offending sensor is named, with per-sensor thresholds (CPU 75/85 °C, GPU 78/86 °C).
 - **No-signal (partial / full)** — healthy sensors stay visible; a calm frame explains what's missing.
@@ -52,6 +52,9 @@ All 11 reference frames live in [`kelv-design/frames/`](kelv-design/frames/) —
 | **GPU — AMD discrete** | ADL (user-mode) |
 | **GPU — Intel iGPU** | IGCL (user-mode) |
 | **GPU — AMD iGPU** | vendor user-mode provider |
+| **CPU load %** | `GetSystemTimes` deltas (busy share, idle excluded) |
+| **GPU load % — NVIDIA** | NVAPI periodic utilization callback |
+| **GPU load % — AMD / Intel** | PDH `GPU Engine` utilization counters |
 | **RAM** | System metrics |
 
 GPU priority per start: **NVIDIA discrete → AMD discrete → Intel iGPU → AMD

@@ -175,7 +175,11 @@ impl GpuLoader for SystemLoader {
     type Provider = GpuProvider;
 
     fn load_nvidia(&self, _adapter: &AdapterInfo) -> Option<Self::Provider> {
-        NvApi::load().map(GpuProvider::Nvidia)
+        let api = NvApi::load()?;
+        // Register the 1 s utilization callback so GPU load is available
+        // alongside the temperature read; failure leaves load as None.
+        api.register_utilization(1000);
+        Some(GpuProvider::Nvidia(api))
     }
 
     fn load_amd(&self, adapter: &AdapterInfo) -> Option<Self::Provider> {

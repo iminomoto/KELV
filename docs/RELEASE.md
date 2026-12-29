@@ -26,8 +26,8 @@ DeepCool LM360 panel.
   (`requireAdministrator`).
 - **1-bit, pixel-exact rendering** — 320×240 frames in RGB565, hard
   black/white edges, 16 px minimum label size.
-- **Splash + dashboard frames** — Main, Minimal, Warning, Critical,
-  Calibration, Stale, Edge, No-signal (partial/full), and Graph.
+- **Splash + dashboard frames** — Main, Warning, Critical, Calibration,
+  Stale, Edge, No-signal (partial/full), and Graph.
 - **CPU temperature** via the signed external PawnIO driver, using only
   the matching LGPL-2.1 module: AMD Family 17h/19h/1Ah (`AMDFamily17.bin`)
   or Intel Family 6 (`IntelMSR.bin`). See [`../drivers/README.md`](../drivers/README.md).

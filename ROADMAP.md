@@ -3,7 +3,7 @@
 ## Now — v0.6.0
 
 - Windows x64, native Rust, GNU toolchain.
-- 1-bit LM360 dashboard (Main, Minimal, Warning, Critical, Calibration,
+- 1-bit LM360 dashboard (Main, Warning, Critical, Calibration,
   Stale, Edge, No-signal, Graph) + boot splash.
 - CPU (AMD 17h/19h/1Ah, Intel Family 6) via PawnIO; GPU via one
   selected vendor user-mode provider; RAM metrics.
@@ -16,8 +16,8 @@
 
 ## Next
 
-- Live dashboard renderer switching between Main / Minimal / Graph /
-  Calibration views from the tray (the LM360 has no physical controls).
+- Live dashboard renderer switching between Main / Graph / Calibration
+  views from the tray (the LM360 has no physical controls).
 - OLED/LCD burn-in protection (`SHIFT` handling without exposing 1 px
   seams on full-bleed Split halves).
 - Trusted code signing for releases — only when a certificate that

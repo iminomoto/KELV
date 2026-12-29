@@ -33,7 +33,6 @@ The design system is a single, pixel-exact visual language — **Split + Polish 
 16 px minimum for every label:
 
 - **Main** — CPU and GPU temperatures and load %, split halves, tabular digits that never shift.
-- **Minimal** — two full-height halves, huge 112 px temperatures.
 - **Warning / Critical** — the offending sensor is named, with per-sensor thresholds (CPU 75/85 °C, GPU 78/86 °C).
 - **No-signal (partial / full)** — healthy sensors stay visible; a calm frame explains what's missing.
 - **Graph** — CPU vs GPU history with distinct endpoint markers.

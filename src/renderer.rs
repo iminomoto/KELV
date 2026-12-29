@@ -1,12 +1,11 @@
 //! Native 1-bit split dashboard renderer.
 //!
 //! Two 160 px halves (CPU white / GPU black), a black RAM band, and the
-//! warning / critical / stale / minimal states from
+//! warning / critical / stale states from
 //! `kelv-dashboard-reference/dashboard.html`: unified warn 80°C / critical
 //! 95°C, hot-half flip with a 12 px checker frame in warning, full inversion
-//! with a banner and 8 px checker frame in critical, hollow numerals plus a
-//! STALE spine when the feed is silent for 5 s, and larger (96 px) temps in
-//! minimal mode. Text uses Segoe UI Bold rasterized by GDI+ into cached
+//! with a banner and 8 px checker frame in critical, and hollow numerals plus a
+//! STALE spine when the feed is silent for 5 s. Text uses Segoe UI Bold rasterized by GDI+ into cached
 //! 1-bit bitmaps (only when a string changes); values ease with tweens and a
 //! 1 px OLED burn-in shift cycles every 3 minutes.
 
@@ -33,7 +32,6 @@ enum State {
     Warning,
     Critical,
     Stale,
-    Minimal,
 }
 
 fn finite(value: f32) -> f32 {
@@ -505,7 +503,6 @@ pub struct Dashboard {
     gpu_missing: bool,
     cpu_load: Option<f32>,
     gpu_load: Option<f32>,
-    minimal: bool,
     renders: u64,
     total_render_time: Duration,
     max_render_time: Duration,
@@ -530,7 +527,6 @@ impl Dashboard {
             gpu_missing: true,
             cpu_load: None,
             gpu_load: None,
-            minimal: false,
             renders: 0,
             total_render_time: Duration::ZERO,
             max_render_time: Duration::ZERO,
@@ -566,16 +562,7 @@ impl Dashboard {
         }
     }
 
-    /// Forces the minimal (96 px temps) state instead of the automatic states.
-    pub fn set_minimal(&mut self, enabled: bool) {
-        self.minimal = enabled;
-        self.invalidate();
-    }
-
     fn state(&self, now: Instant) -> State {
-        if self.minimal {
-            return State::Minimal;
-        }
         if now.saturating_duration_since(self.last_push).as_millis() >= STALE_MS {
             return State::Stale;
         }
@@ -640,14 +627,6 @@ impl Dashboard {
         match state {
             State::Main => {
                 self.draw_split(&SplitOpts::main(), cpu_value, gpu_value, ram_value);
-            }
-            State::Minimal => {
-                let mut opts = SplitOpts::main();
-                opts.cpu_size = 96.0;
-                opts.gpu_size = 96.0;
-                opts.cpu_baseline = 156;
-                opts.gpu_baseline = 156;
-                self.draw_split(&opts, cpu_value, gpu_value, ram_value);
             }
             State::Warning => {
                 let mut opts = SplitOpts::main();

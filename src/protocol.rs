@@ -39,18 +39,6 @@ pub fn command_packet(payload: &[u8]) -> Vec<u8> {
     packet
 }
 
-/// Firmware ZEN screen command. The integer part is what the panel displays.
-pub fn zen_packet(degrees: f32) -> Vec<u8> {
-    let degrees = if degrees.is_finite() {
-        degrees.max(0.0)
-    } else {
-        0.0
-    };
-    let whole = degrees as u16;
-    let frac = ((degrees - whole as f32) * 100.0).round().clamp(0.0, 99.0) as u8;
-    command_packet(&[0x03, whole as u8, (whole >> 8) as u8, frac])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,12 +64,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn zen_packet_has_expected_shape() {
-        assert_eq!(zen_packet(55.5).len(), 9);
-        assert_eq!(&zen_packet(55.5)[3..7], &[0x03, 55, 0, 50]);
-        assert_eq!(&zen_packet(56.0)[3..7], &[0x03, 56, 0, 0]);
-        assert_eq!(&zen_packet(f32::NAN)[3..7], &[0x03, 0, 0, 0]);
-        assert_eq!(zen_packet(56.0), command_packet(&[0x03, 56, 0, 0]));
-    }
 }

@@ -19,7 +19,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TRAY_CLASS: &str = "KELVTray";
 const WM_TRAY: u32 = WM_APP + 1;
 const TIMER_STATUS: usize = 1;
-const ID_ZEN: usize = 1001;
+const ID_MINIMAL: usize = 1001;
 const ID_PAUSE: usize = 1002;
 const ID_BRIGHTNESS_UP: usize = 1003;
 const ID_BRIGHTNESS_DOWN: usize = 1004;
@@ -300,9 +300,9 @@ unsafe fn show_menu(window: HWND) {
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, header.as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
 
-    let zen_flags = MF_STRING | if control.zen() { MF_CHECKED } else { 0 };
-    let zen_label = wide("Zen mode");
-    AppendMenuW(menu, zen_flags, ID_ZEN, zen_label.as_ptr());
+    let minimal_flags = MF_STRING | if control.minimal() { MF_CHECKED } else { 0 };
+    let minimal_label = wide("Minimal mode");
+    AppendMenuW(menu, minimal_flags, ID_MINIMAL, minimal_label.as_ptr());
 
     let pause_label = wide(if control.paused() {
         "Resume stream"
@@ -355,7 +355,7 @@ unsafe fn show_menu(window: HWND) {
     PostMessageW(window, WM_NULL, 0, 0);
 
     match command {
-        ID_ZEN => control.toggle_zen(),
+        ID_MINIMAL => control.toggle_minimal(),
         ID_PAUSE => control.toggle_pause(),
         ID_BRIGHTNESS_UP => control.brightness(1),
         ID_BRIGHTNESS_DOWN => control.brightness(-1),

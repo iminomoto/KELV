@@ -3,7 +3,7 @@
 use crate::display::Display;
 use crate::metrics;
 use crate::renderer::Dashboard;
-use crate::sensors::{Sensors, Snapshot};
+use crate::sensors::Sensors;
 use crate::splash::{Splash, SPLASH_HOLD};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,7 +16,7 @@ const FRAME_PERIOD: Duration = Duration::from_millis(100);
 pub struct Control {
     running: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
-    zen: Arc<AtomicBool>,
+    minimal: Arc<AtomicBool>,
     brightness: Arc<AtomicI32>,
     status: Arc<Mutex<String>>,
 }
@@ -26,7 +26,7 @@ impl Control {
         Self {
             running: Arc::new(AtomicBool::new(true)),
             paused: Arc::new(AtomicBool::new(false)),
-            zen: Arc::new(AtomicBool::new(false)),
+            minimal: Arc::new(AtomicBool::new(false)),
             brightness: Arc::new(AtomicI32::new(0)),
             status: Arc::new(Mutex::new("starting".to_owned())),
         }
@@ -44,17 +44,17 @@ impl Control {
         self.paused.fetch_xor(true, Ordering::AcqRel);
     }
 
-    pub fn zen(&self) -> bool {
-        self.zen.load(Ordering::Acquire)
+    pub fn minimal(&self) -> bool {
+        self.minimal.load(Ordering::Acquire)
     }
 
-    pub fn toggle_zen(&self) {
-        self.zen.fetch_xor(true, Ordering::AcqRel);
+    pub fn toggle_minimal(&self) {
+        self.minimal.fetch_xor(true, Ordering::AcqRel);
     }
 
     #[cfg(test)]
-    pub fn set_zen(&self, enabled: bool) {
-        self.zen.store(enabled, Ordering::Release);
+    pub fn set_minimal(&self, enabled: bool) {
+        self.minimal.store(enabled, Ordering::Release);
     }
 
     pub fn brightness(&self, direction: i32) {
@@ -92,7 +92,7 @@ pub fn stream_loop(control: Control, usb_enabled: bool, cpu_enabled: bool, gpu_e
     let mut stream_started: Option<Instant> = if usb_enabled { None } else { Some(Instant::now()) };
     let mut next_sample = Instant::now() + SAMPLE_PERIOD;
     let mut display = Display::new();
-    let mut zen_applied = false;
+    let mut minimal_applied = false;
 
     while control.running() {
         if control.paused() {
@@ -121,36 +121,12 @@ pub fn stream_loop(control: Control, usb_enabled: bool, cpu_enabled: bool, gpu_e
             _ => {}
         }
 
-        let zen = control.zen();
-        if zen != zen_applied {
-            zen_applied = zen;
-            if zen {
-                snapshot = sensors.sample();
-                next_sample = Instant::now() + SAMPLE_PERIOD;
-                dashboard = None;
-                if usb_enabled && send_zen_temperature(&display, &snapshot).is_err() {
-                    display.disconnect();
-                    control.set_status("display write failed");
-                    std::thread::sleep(Duration::from_secs(1));
-                    continue;
-                }
+        let minimal = control.minimal();
+        if minimal != minimal_applied {
+            minimal_applied = minimal;
+            if let Some(dash) = dashboard.as_mut() {
+                dash.set_minimal(minimal);
             }
-        }
-
-        if zen {
-            control.set_status("zen mode");
-            if Instant::now() >= next_sample {
-                snapshot = sensors.sample();
-                next_sample = Instant::now() + SAMPLE_PERIOD;
-                if usb_enabled && send_zen_temperature(&display, &snapshot).is_err() {
-                    display.disconnect();
-                    control.set_status("display write failed");
-                    std::thread::sleep(Duration::from_secs(1));
-                    continue;
-                }
-            }
-            std::thread::sleep(Duration::from_millis(500));
-            continue;
         }
 
         let send_started = Instant::now();
@@ -163,6 +139,7 @@ pub fn stream_loop(control: Control, usb_enabled: bool, cpu_enabled: bool, gpu_e
             let dash = dashboard.get_or_insert_with(|| {
                 let mut dash = Dashboard::new();
                 dash.push(&snapshot, true);
+                dash.set_minimal(control.minimal());
                 dash
             });
             dash.render()
@@ -175,7 +152,11 @@ pub fn stream_loop(control: Control, usb_enabled: bool, cpu_enabled: bool, gpu_e
             continue;
         }
         if usb_enabled {
-            control.set_status("1-bit dashboard");
+            control.set_status(if control.minimal() {
+                "minimal mode"
+            } else {
+                "1-bit dashboard"
+            });
         } else {
             control.set_status("1-bit dashboard (USB disabled)");
         }
@@ -193,16 +174,6 @@ pub fn stream_loop(control: Control, usb_enabled: bool, cpu_enabled: bool, gpu_e
     }
 
     display.disconnect();
-}
-
-/// C# `SendZenTemperature`: round CPU °C away from zero to a whole number,
-/// clamp at zero, and send the ZEN command. Unavailable CPU reads 0.
-fn zen_degrees(cpu_c: Option<f32>) -> f32 {
-    cpu_c.unwrap_or(0.0).round().max(0.0)
-}
-
-fn send_zen_temperature(display: &Display, snapshot: &Snapshot) -> std::io::Result<()> {
-    display.zen(zen_degrees(snapshot.cpu_c))
 }
 
 /// Measures the native render + RAM/GPU/CPU sensor loop without opening USB,
@@ -336,30 +307,19 @@ pub fn run_benchmark(seconds: u64, use_gpu: bool, use_cpu: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol;
 
     #[test]
-    fn control_zen_toggles_independently_of_pause() {
+    fn control_minimal_toggles_independently_of_pause() {
         let control = Control::new();
-        assert!(!control.zen());
-        control.toggle_zen();
-        assert!(control.zen());
+        assert!(!control.minimal());
+        control.toggle_minimal();
+        assert!(control.minimal());
         control.toggle_pause();
         assert!(control.paused());
-        assert!(control.zen());
-        control.set_zen(false);
-        assert!(!control.zen());
+        assert!(control.minimal());
+        control.set_minimal(false);
+        assert!(!control.minimal());
         control.exit();
         assert!(!control.running());
-    }
-
-    #[test]
-    fn zen_temperature_matches_csharp_rounding() {
-        assert_eq!(zen_degrees(Some(55.5)), 56.0);
-        assert_eq!(zen_degrees(Some(55.4)), 55.0);
-        assert_eq!(zen_degrees(Some(101.5)), 102.0);
-        assert_eq!(zen_degrees(Some(-3.0)), 0.0);
-        assert_eq!(zen_degrees(None), 0.0);
-        assert_eq!(&protocol::zen_packet(zen_degrees(Some(55.5)))[3..7], &[0x03, 56, 0, 0]);
     }
 }

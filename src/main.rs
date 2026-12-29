@@ -281,6 +281,12 @@ fn self_test(cpu_enabled: bool, gpu_enabled: bool) -> i32 {
             == protocol::FRAME_HEADER;
     report("protocol CRC + frame header", crc_ok, &mut failures);
 
+    let zen = protocol::zen_packet(56.0);
+    let zen_ok = zen.len() == 9
+        && zen[3..7] == [0x03, 56, 0, 0]
+        && protocol::crc16_xmodem(&zen[3..7]) == u16::from_le_bytes([zen[7], zen[8]]);
+    report("zen command packet", zen_ok, &mut failures);
+
     let mut sensors = Sensors::with_options(gpu_enabled, cpu_enabled, false);
     let snapshot = sensors.sample();
     report(

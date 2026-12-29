@@ -67,7 +67,7 @@ impl WinUsbDevice {
                     continue;
                 }
 
-                // Prevent selective suspend during quiet paused periods.
+                // Prevent selective suspend during quiet zen/paused periods.
                 let idle_disabled = 0u32;
                 WinUsb_SetPowerPolicy(
                     interface,

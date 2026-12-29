@@ -56,6 +56,11 @@ impl Display {
         self.command(&protocol::BRIGHTNESS_DOWN)
     }
 
+    /// Sends the CPU temperature to the firmware ZEN screen.
+    pub fn zen(&self, degrees: f32) -> io::Result<()> {
+        self.command(&protocol::zen_packet(degrees))
+    }
+
     fn command(&self, packet: &[u8]) -> io::Result<()> {
         self.usb
             .as_ref()

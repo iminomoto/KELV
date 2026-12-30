@@ -1,6 +1,6 @@
 //! GDI+ text rasterization into cached 1-bit bitmaps.
 //!
-//! The dashboard type is Segoe UI Bold, matching the C# GDI+ renderer. GDI+ is
+//! The dashboard type is Bahnschrift Bold, matching the C# GDI+ renderer. GDI+ is
 //! loaded dynamically (no import library / dlltool needed) and is only called
 //! when a text string or its layout origin changes — never per frame. Each
 //! string is drawn at its final panel position into a scratch 24bpp bitmap,
@@ -276,7 +276,7 @@ impl CachedText {
     }
 
     #[cfg(test)]
-    fn ink_bounds(&self) -> (i32, i32, i32, i32) {
+    pub fn ink_bounds(&self) -> (i32, i32, i32, i32) {
         (self.left, self.top, self.w, self.h)
     }
 
@@ -353,12 +353,20 @@ pub struct TextEngine {
 impl TextEngine {
     pub fn new() -> Option<Self> {
         let api = api()?;
-        let family_name: Vec<u16> = "Segoe UI\0".encode_utf16().collect();
+        // Prefer Bahnschrift (the design font); fall back to the
+        // always-present Segoe UI on machines without it installed.
         let mut family: *mut GpFontFamily = null_mut();
-        let status = unsafe {
-            (api.create_font_family_from_name)(family_name.as_ptr(), null_mut(), &mut family)
-        };
-        if status != 0 || family.is_null() {
+        for name in ["Bahnschrift", "Segoe UI"] {
+            let family_name: Vec<u16> = format!("{name}\0").encode_utf16().collect();
+            let status = unsafe {
+                (api.create_font_family_from_name)(family_name.as_ptr(), null_mut(), &mut family)
+            };
+            if status == 0 && !family.is_null() {
+                break;
+            }
+            family = null_mut();
+        }
+        if family.is_null() {
             return None;
         }
 
@@ -822,20 +830,20 @@ mod tests {
                 "expected {expected}, got {actual}"
             );
         };
-        close(engine.measure(FontKind::Label, "C"), 7.488);
-        close(engine.measure(FontKind::Value, "53"), 43.715);
-        close(engine.measure(FontKind::RamValue, "38"), 50.617);
-        close(engine.measure(FontKind::Unit, "°C"), 13.051);
-        close(engine.measure(FontKind::Used, "12.4 / 32 GB"), 75.010);
-        close(engine.measure_tracked("CPU", 1.2), 25.937);
+        close(engine.measure(FontKind::Label, "C"), 7.424);
+        close(engine.measure(FontKind::Value, "53"), 40.783);
+        close(engine.measure(FontKind::RamValue, "38"), 48.018);
+        close(engine.measure(FontKind::Unit, "°C"), 12.778);
+        close(engine.measure(FontKind::Used, "12.4 / 32 GB"), 67.158);
+        close(engine.measure_tracked("CPU", 1.2), 25.158);
     }
 
     #[test]
     fn glyph_origin_matches_csharp_reference() {
         let mut engine = TextEngine::new().expect("GDI+ text engine should initialize");
         let text = engine.render_at(FontKind::Label, "C", 0.0, 0.0);
-        assert_eq!(text.ink_bounds(), (0, 4, 6, 8));
-        assert_eq!(text.ink_pixels(), 17);
+        assert_eq!(text.ink_bounds(), (0, 1, 6, 8));
+        assert_eq!(text.ink_pixels(), 24);
     }
 
     #[test]

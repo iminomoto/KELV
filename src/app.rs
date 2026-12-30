@@ -2,8 +2,8 @@
 
 use crate::display::Display;
 use crate::metrics;
-use crate::renderer::Dashboard;
-use crate::sensors::{Sensors, Snapshot};
+use crate::renderer::{Dashboard, GraphView, ZenView};
+use crate::sensors::Sensors;
 use crate::splash::{Splash, SPLASH_HOLD};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,6 +17,7 @@ pub struct Control {
     running: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
     zen: Arc<AtomicBool>,
+    graph: Arc<AtomicBool>,
     brightness: Arc<AtomicI32>,
     status: Arc<Mutex<String>>,
 }
@@ -27,6 +28,7 @@ impl Control {
             running: Arc::new(AtomicBool::new(true)),
             paused: Arc::new(AtomicBool::new(false)),
             zen: Arc::new(AtomicBool::new(false)),
+            graph: Arc::new(AtomicBool::new(false)),
             brightness: Arc::new(AtomicI32::new(0)),
             status: Arc::new(Mutex::new("starting".to_owned())),
         }
@@ -55,6 +57,19 @@ impl Control {
     #[cfg(test)]
     pub fn set_zen(&self, enabled: bool) {
         self.zen.store(enabled, Ordering::Release);
+    }
+
+    pub fn graph(&self) -> bool {
+        self.graph.load(Ordering::Acquire)
+    }
+
+    pub fn toggle_graph(&self) {
+        self.graph.fetch_xor(true, Ordering::AcqRel);
+    }
+
+    #[cfg(test)]
+    pub fn set_graph(&self, enabled: bool) {
+        self.graph.store(enabled, Ordering::Release);
     }
 
     pub fn brightness(&self, direction: i32) {
@@ -86,6 +101,8 @@ pub fn stream_loop(control: Control, usb_enabled: bool, cpu_enabled: bool, gpu_e
     crate::logging::install(&format!("stream: {}", sensors.gpu_status()));
     let mut snapshot = sensors.sample();
     let mut dashboard: Option<Dashboard> = None;
+    let mut zen_view: Option<ZenView> = None;
+    let mut graph_view: Option<GraphView> = None;
     let mut splash: Option<Splash> = Some(Splash::new());
     // The animated boot-hold splash starts on the first successful panel
     // connection (or immediately when USB is disabled for dev runs).
@@ -93,6 +110,7 @@ pub fn stream_loop(control: Control, usb_enabled: bool, cpu_enabled: bool, gpu_e
     let mut next_sample = Instant::now() + SAMPLE_PERIOD;
     let mut display = Display::new();
     let mut zen_applied = false;
+    let mut graph_applied = false;
 
     while control.running() {
         if control.paused() {
@@ -128,12 +146,21 @@ pub fn stream_loop(control: Control, usb_enabled: bool, cpu_enabled: bool, gpu_e
                 snapshot = sensors.sample();
                 next_sample = Instant::now() + SAMPLE_PERIOD;
                 dashboard = None;
-                if usb_enabled && send_zen_temperature(&display, &snapshot).is_err() {
-                    display.disconnect();
-                    control.set_status("display write failed");
-                    std::thread::sleep(Duration::from_secs(1));
-                    continue;
-                }
+                graph_view = None;
+            } else {
+                zen_view = None;
+            }
+        }
+        // Graph view is only meaningful outside zen mode.
+        let graph = control.graph() && !zen;
+        if graph != graph_applied {
+            graph_applied = graph;
+            if graph {
+                snapshot = sensors.sample();
+                next_sample = Instant::now() + SAMPLE_PERIOD;
+                dashboard = None;
+            } else {
+                graph_view = None;
             }
         }
 
@@ -142,12 +169,34 @@ pub fn stream_loop(control: Control, usb_enabled: bool, cpu_enabled: bool, gpu_e
             if Instant::now() >= next_sample {
                 snapshot = sensors.sample();
                 next_sample = Instant::now() + SAMPLE_PERIOD;
-                if usb_enabled && send_zen_temperature(&display, &snapshot).is_err() {
-                    display.disconnect();
-                    control.set_status("display write failed");
-                    std::thread::sleep(Duration::from_secs(1));
-                    continue;
-                }
+            }
+            let first = zen_view.is_none();
+            let view = zen_view.get_or_insert_with(ZenView::new);
+            view.push(&snapshot, first);
+            if usb_enabled && display.send_frame(view.render()).is_err() {
+                display.disconnect();
+                control.set_status("display write failed");
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+            continue;
+        }
+
+        if graph {
+            control.set_status("graph view");
+            if Instant::now() >= next_sample {
+                snapshot = sensors.sample();
+                next_sample = Instant::now() + SAMPLE_PERIOD;
+            }
+            let first = graph_view.is_none();
+            let view = graph_view.get_or_insert_with(GraphView::new);
+            view.push(&snapshot, first);
+            if usb_enabled && display.send_frame(view.render()).is_err() {
+                display.disconnect();
+                control.set_status("display write failed");
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
             }
             std::thread::sleep(Duration::from_millis(500));
             continue;
@@ -193,16 +242,6 @@ pub fn stream_loop(control: Control, usb_enabled: bool, cpu_enabled: bool, gpu_e
     }
 
     display.disconnect();
-}
-
-/// C# `SendZenTemperature`: round CPU °C away from zero to a whole number,
-/// clamp at zero, and send the ZEN command. Unavailable CPU reads 0.
-fn zen_degrees(cpu_c: Option<f32>) -> f32 {
-    cpu_c.unwrap_or(0.0).round().max(0.0)
-}
-
-fn send_zen_temperature(display: &Display, snapshot: &Snapshot) -> std::io::Result<()> {
-    display.zen(zen_degrees(snapshot.cpu_c))
 }
 
 /// Measures the native render + RAM/GPU/CPU sensor loop without opening USB,
@@ -336,7 +375,6 @@ pub fn run_benchmark(seconds: u64, use_gpu: bool, use_cpu: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol;
 
     #[test]
     fn control_zen_toggles_independently_of_pause() {
@@ -354,12 +392,17 @@ mod tests {
     }
 
     #[test]
-    fn zen_temperature_matches_csharp_rounding() {
-        assert_eq!(zen_degrees(Some(55.5)), 56.0);
-        assert_eq!(zen_degrees(Some(55.4)), 55.0);
-        assert_eq!(zen_degrees(Some(101.5)), 102.0);
-        assert_eq!(zen_degrees(Some(-3.0)), 0.0);
-        assert_eq!(zen_degrees(None), 0.0);
-        assert_eq!(&protocol::zen_packet(zen_degrees(Some(55.5)))[3..7], &[0x03, 56, 0, 0]);
+    fn control_graph_toggles_independently_of_zen_and_pause() {
+        let control = Control::new();
+        assert!(!control.graph());
+        control.toggle_graph();
+        assert!(control.graph());
+        control.toggle_zen();
+        assert!(control.zen());
+        assert!(control.graph());
+        control.set_graph(false);
+        assert!(!control.graph());
+        assert!(control.zen());
     }
+
 }

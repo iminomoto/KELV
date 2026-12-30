@@ -25,6 +25,7 @@ const ID_BRIGHTNESS_UP: usize = 1003;
 const ID_BRIGHTNESS_DOWN: usize = 1004;
 const ID_AUTOSTART: usize = 1005;
 const ID_EXIT: usize = 1006;
+const ID_GRAPH: usize = 1007;
 const APP_ICON_GROUP: u32 = 1;
 const TRAY_DARK_ICON_GROUP: u32 = 2; // white mark for dark taskbars
 const TRAY_LIGHT_ICON_GROUP: u32 = 3; // black mark for light taskbars
@@ -304,6 +305,10 @@ unsafe fn show_menu(window: HWND) {
     let zen_label = wide("Zen mode");
     AppendMenuW(menu, zen_flags, ID_ZEN, zen_label.as_ptr());
 
+    let graph_flags = MF_STRING | if control.graph() { MF_CHECKED } else { 0 };
+    let graph_label = wide("Graph view");
+    AppendMenuW(menu, graph_flags, ID_GRAPH, graph_label.as_ptr());
+
     let pause_label = wide(if control.paused() {
         "Resume stream"
     } else {
@@ -356,6 +361,7 @@ unsafe fn show_menu(window: HWND) {
 
     match command {
         ID_ZEN => control.toggle_zen(),
+        ID_GRAPH => control.toggle_graph(),
         ID_PAUSE => control.toggle_pause(),
         ID_BRIGHTNESS_UP => control.brightness(1),
         ID_BRIGHTNESS_DOWN => control.brightness(-1),

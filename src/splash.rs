@@ -157,7 +157,7 @@ impl Splash {
     }
 }
 
-fn draw_kelvin_aperture(frame: &mut Frame, cx: i32, cy: i32, size: i32) {
+pub(crate) fn draw_kelvin_aperture(frame: &mut Frame, cx: i32, cy: i32, size: i32) {
     let x0 = cx - size / 2;
     let y0 = cy - size / 2;
     let scale = 24.0 / size as f64;

@@ -24,6 +24,7 @@ mod pdh;
 mod protocol;
 mod renderer;
 mod sensors;
+mod settings;
 mod splash;
 mod usb;
 mod text;

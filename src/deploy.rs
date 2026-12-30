@@ -495,6 +495,7 @@ pub fn uninstall() -> Result<DeployReport, String> {
         logging::install(&format!("uninstall: {message}"));
         message
     })?;
+    crate::settings::remove();
     let message = if had_task {
         format!("uninstall: boot task {} removed", autostart::TASK_NAME)
     } else {

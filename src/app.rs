@@ -23,15 +23,31 @@ pub struct Control {
 }
 
 impl Control {
+    /// Restores the persisted tray settings so the last view survives a reboot.
     pub fn new() -> Self {
+        Self::from_settings(crate::settings::load())
+    }
+
+    fn from_settings(settings: crate::settings::Settings) -> Self {
         Self {
             running: Arc::new(AtomicBool::new(true)),
-            paused: Arc::new(AtomicBool::new(false)),
-            zen: Arc::new(AtomicBool::new(false)),
-            graph: Arc::new(AtomicBool::new(false)),
+            paused: Arc::new(AtomicBool::new(settings.paused)),
+            zen: Arc::new(AtomicBool::new(settings.zen)),
+            graph: Arc::new(AtomicBool::new(settings.graph)),
             brightness: Arc::new(AtomicI32::new(0)),
             status: Arc::new(Mutex::new("starting".to_owned())),
         }
+    }
+
+    fn persist(&self) {
+        if cfg!(test) {
+            return;
+        }
+        crate::settings::save(&crate::settings::Settings {
+            zen: self.zen(),
+            graph: self.graph(),
+            paused: self.paused(),
+        });
     }
 
     pub fn running(&self) -> bool {
@@ -44,6 +60,7 @@ impl Control {
 
     pub fn toggle_pause(&self) {
         self.paused.fetch_xor(true, Ordering::AcqRel);
+        self.persist();
     }
 
     pub fn zen(&self) -> bool {
@@ -52,6 +69,7 @@ impl Control {
 
     pub fn toggle_zen(&self) {
         self.zen.fetch_xor(true, Ordering::AcqRel);
+        self.persist();
     }
 
     #[cfg(test)]
@@ -65,6 +83,7 @@ impl Control {
 
     pub fn toggle_graph(&self) {
         self.graph.fetch_xor(true, Ordering::AcqRel);
+        self.persist();
     }
 
     #[cfg(test)]
@@ -378,7 +397,7 @@ mod tests {
 
     #[test]
     fn control_zen_toggles_independently_of_pause() {
-        let control = Control::new();
+        let control = Control::from_settings(crate::settings::Settings::default());
         assert!(!control.zen());
         control.toggle_zen();
         assert!(control.zen());
@@ -393,7 +412,7 @@ mod tests {
 
     #[test]
     fn control_graph_toggles_independently_of_zen_and_pause() {
-        let control = Control::new();
+        let control = Control::from_settings(crate::settings::Settings::default());
         assert!(!control.graph());
         control.toggle_graph();
         assert!(control.graph());
@@ -403,6 +422,24 @@ mod tests {
         control.set_graph(false);
         assert!(!control.graph());
         assert!(control.zen());
+    }
+
+    #[test]
+    fn control_new_restores_persisted_settings() {
+        crate::settings::save(&crate::settings::Settings {
+            zen: true,
+            graph: true,
+            paused: true,
+        });
+        let control = Control::new();
+        assert!(control.zen());
+        assert!(control.graph());
+        assert!(control.paused());
+        crate::settings::remove();
+        let fresh = Control::new();
+        assert!(!fresh.zen());
+        assert!(!fresh.graph());
+        assert!(!fresh.paused());
     }
 
 }

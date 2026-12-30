@@ -261,7 +261,6 @@ impl TextLayer {
     fn draw_ram_band(&mut self, frame: &mut Frame, pct: i32, inverted: bool, stale: bool, inset: bool) {
         let (bg, fg) = if inverted { (true, false) } else { (false, true) };
         frame.fill_rect(0, RAM_Y, 320, 240 - RAM_Y, bg);
-        let text_y = if inset { RAM_Y + 28 } else { RAM_Y + 32 };
         let label_x = if inset { 18 } else { 12 };
         let pct_right_x = 144;
         let (sx, sw, sy, sh) = if inset {
@@ -269,7 +268,11 @@ impl TextLayer {
         } else {
             (152, 16, RAM_Y + 13, 22)
         };
-        let top = text_y as f32 - 22.0 * 0.76;
+        // Baseline anchored 2 px below the segment bar's center, using the
+        // same 0.76 ascent heuristic as the headers, so the ink of the 22 px
+        // text is perfectly centered on the segments.
+        let baseline = (sy + sh / 2) as f32 + 2.0;
+        let top = baseline - 22.0 * 0.76;
 
         if let Some(engine) = self.engine.as_mut() {
             Self::set_blit(
@@ -297,8 +300,8 @@ impl TextLayer {
                 false,
             );
         } else {
-            frame.text(label_x, text_y - 16, "RAM", 1, fg);
-            frame.text(pct_right_x - 24, text_y - 16, &format!("{pct}%"), 1, fg);
+            frame.text(label_x, top as i32, "RAM", 1, fg);
+            frame.text(pct_right_x - 24, top as i32, &format!("{pct}%"), 1, fg);
         }
 
         let filled = ((pct as f32 / 100.0 * SEG_COUNT as f32).round() as usize).min(SEG_COUNT);
@@ -902,6 +905,32 @@ mod tests {
             );
         }
         assert!(dashboard.frame.is_strict_1bit());
+    }
+
+    #[test]
+    fn ram_text_centered_on_segment_bar() {
+        let mut dashboard = Dashboard::new();
+        if dashboard.text.engine.is_none() {
+            return; // fallback bitmap font is only 7 px tall
+        }
+        dashboard.push(&snapshot(Some(53.0), Some(44.0), 38.0), true);
+        dashboard.invalidate();
+        dashboard.render();
+        // Ink rows in the label/% region (x < 144) must center on the
+        // segment bar (y 205..227, center 216).
+        let mut min_y = 240i32;
+        let mut max_y = 0i32;
+        for y in 192..240 {
+            for x in 0..144 {
+                if dashboard.frame.bytes()[(y * 320 + x) * 2] != 0 {
+                    min_y = min_y.min(y as i32);
+                    max_y = max_y.max(y as i32);
+                }
+            }
+        }
+        assert!(min_y >= 205 && max_y <= 227, "text rows {min_y}..{max_y} not within bar 205..227");
+        let center = (min_y + max_y) / 2;
+        assert!((center - 216).abs() <= 1, "text center {center} != bar center 216");
     }
 
     #[test]

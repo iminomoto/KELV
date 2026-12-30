@@ -8,6 +8,8 @@
   seam at the panel edges on the split halves or the warning/critical
   frames. Every edge now fills continuously, so the shift is only the
   intended 1 px movement of the display.
+- The RAM label and percentage text are now perfectly centered on the
+  segment bar, instead of sitting 1–2 px below it.
 
 ## v0.6.1
 

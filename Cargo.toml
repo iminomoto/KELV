@@ -1,6 +1,6 @@
 [package]
 name = "kelv"
-version = "0.6.2"
+version = "0.7.0"
 edition = "2021"
 description = "Native Rust implementation for the DeepCool LM360 monitor"
 license = "MIT"

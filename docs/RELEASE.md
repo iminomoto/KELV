@@ -1,5 +1,24 @@
 # Release notes
 
+## v0.7.0
+
+### Feature
+
+- **Zen mode is now rendered by kelv itself** — a letter-spaced "ZEN MODE"
+  header, a divider, and a single CPU temperature, instead of the
+  firmware's ZEN screen.
+- **New Graph view** from the tray: CPU and GPU temperature traces over
+  the last 60 seconds, with axis labels and a threshold line. Since the
+  LM360 has no physical controls, the tray is the only way to switch
+  views.
+- **All panel text now uses Bahnschrift Bold**, falling back to Segoe UI
+  when Bahnschrift is unavailable.
+
+### Fix
+
+- **Uninstall now fully removes the install folder**, modules, and logs
+  after the reboot, instead of leaving them behind.
+
 ## v0.6.2
 
 ### Fix

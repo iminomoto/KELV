@@ -886,7 +886,9 @@ impl ZenView {
             Some(self.cpu_text.value(now).round() as i32)
         };
         // °C unit bottom-aligned with the digits, tight against them.
-        // Baseline 146: measured digits ink is 111..176 (center 143).
+        // Baseline 173: measured digits ink is 111..176 (center 143);
+        // shorter glyphs ("1") keep the same bottom, so the reading never
+        // jumps vertically as the value changes.
         // area_x -2: measured-width centering puts the ink 2 px right of the
         // header center; shifting left aligns the reading under the header.
         self.text.draw_temp(&mut self.frame, 0, value, 92.0, 173, -2, 320, true, false, 2.0, true);

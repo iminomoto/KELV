@@ -1,6 +1,6 @@
 # Roadmap
 
-## Now — v0.6.1
+## Now — v0.6.2
 
 - Windows x64, native Rust, GNU toolchain.
 - 1-bit LM360 dashboard (Main, Warning, Critical, Calibration,
@@ -12,14 +12,14 @@
 - Tray app, install/boot task, clean uninstall, diagnostics
   (`--self-test`, `--benchmark`, `--dump-frame`, `--dump-splash`).
 - CI: tests, clippy, release build on `windows-latest`.
+- OLED/LCD burn-in protection (`SHIFT` handling without exposing 1 px
+  seams on full-bleed Split halves).
 - **Unsigned** release packages.
 
 ## Next
 
 - Live dashboard renderer switching between Main / Graph / Calibration
   views from the tray (the LM360 has no physical controls).
-- OLED/LCD burn-in protection (`SHIFT` handling without exposing 1 px
-  seams on full-bleed Split halves).
 - Trusted code signing for releases — only when a certificate that
   actually reduces SmartScreen/antivirus flags is available. Self-signed
   certificates do **not** help, so they will not be used.

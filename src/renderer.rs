@@ -703,6 +703,8 @@ impl Dashboard {
                 );
             }
         }
+        // Seal the 1 px seams the burn-in shift leaves at the panel edges.
+        self.frame.seal_edges();
     }
 
     fn draw_split(&mut self, opts: &SplitOpts, cpu_value: f32, gpu_value: f32, ram_value: f32) {
@@ -865,6 +867,41 @@ mod tests {
         css.set(0.0);
         css.push(10.0, now, 1.4, true);
         assert!((css.value(now + Duration::from_secs(2)) - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn seal_edges_fills_every_shifted_edge() {
+        for (dx, dy) in SHIFT {
+            let mut frame = Frame::new();
+            frame.set_offset(dx, dy);
+            frame.fill_rect(0, 0, 320, 240, true);
+            frame.seal_edges();
+            assert!(
+                frame.bytes().iter().all(|&b| b == 0xFF),
+                "offset ({dx}, {dy}) left a seam"
+            );
+        }
+    }
+
+    #[test]
+    fn shifted_render_has_no_edge_seam() {
+        let mut dashboard = Dashboard::new();
+        // 200 s ago -> shift index 1 -> offset (1, 0).
+        dashboard.started = Instant::now() - Duration::from_secs(200);
+        dashboard.push(&snapshot(Some(53.0), Some(44.0), 38.0), true);
+        dashboard.invalidate();
+        dashboard.render();
+        // CPU half is white; the un-sealed left edge would be clear black.
+        assert_eq!(dashboard.frame.bytes()[0], 0xFF);
+        for y in 0..240 {
+            let left = (y * 320) * 2;
+            assert_eq!(
+                dashboard.frame.bytes()[left],
+                dashboard.frame.bytes()[left + 2],
+                "left edge not sealed at row {y}"
+            );
+        }
+        assert!(dashboard.frame.is_strict_1bit());
     }
 
     #[test]

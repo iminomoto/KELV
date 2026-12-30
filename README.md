@@ -10,7 +10,7 @@ streams CPU and GPU temperatures onto the panel in crisp **1-bit** — every
 frame is exactly black or white, so what you see is exactly what the panel
 shows.
 
-> **v0.6.1 · Windows x64 · Rust (GNU toolchain) · MIT**
+> **v0.6.2 · Windows x64 · Rust (GNU toolchain) · MIT**
 
 ---
 

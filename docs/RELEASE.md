@@ -1,5 +1,17 @@
 # Release notes
 
+## v0.6.2
+
+Burn-in protection was made seam-free:
+
+- The 1 px `SHIFT` cycle (six offsets every 3 minutes) no longer leaves a
+  1 px seam at the panel edges on the full-bleed Split halves. After
+  drawing, `Frame::seal_edges()` fills each edge row/column from the
+  nearest interior pixel, so halves and checker frames stay continuous
+  under every offset.
+- Covered by tests for every `SHIFT` offset and for a shifted Dashboard
+  render.
+
 ## v0.6.1
 
 Minimal mode was removed entirely:

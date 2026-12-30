@@ -32,6 +32,30 @@ impl Frame {
         self.offset_y = y;
     }
 
+    /// Seals the panel edges after a 1 px burn-in shift: the un-shifted edge
+    /// row/column that `pixel()` clipping left clear is filled from the
+    /// nearest interior pixel, so full-bleed halves (and checker frames)
+    /// never show a 1 px seam. Rows are copied first, then columns, so the
+    /// corners take the diagonal interior pixel.
+    pub fn seal_edges(&mut self) {
+        for x in 0..WIDTH {
+            let top = (x * 2, x * 2 + 1);
+            let bottom = ((HEIGHT - 2) * WIDTH + x) * 2;
+            self.bytes[top.0] = self.bytes[WIDTH * 2 + x * 2];
+            self.bytes[top.1] = self.bytes[WIDTH * 2 + x * 2 + 1];
+            self.bytes[bottom] = self.bytes[(HEIGHT - 3) * WIDTH * 2 + x * 2];
+            self.bytes[bottom + 1] = self.bytes[(HEIGHT - 3) * WIDTH * 2 + x * 2 + 1];
+        }
+        for y in 0..HEIGHT {
+            let left = (y * WIDTH) * 2;
+            let right = (y * WIDTH + WIDTH - 1) * 2;
+            self.bytes[left] = self.bytes[(y * WIDTH + 1) * 2];
+            self.bytes[left + 1] = self.bytes[(y * WIDTH + 1) * 2 + 1];
+            self.bytes[right] = self.bytes[(y * WIDTH + WIDTH - 2) * 2];
+            self.bytes[right + 1] = self.bytes[(y * WIDTH + WIDTH - 2) * 2 + 1];
+        }
+    }
+
     pub fn pixel(&mut self, x: i32, y: i32, white: bool) {
         let x = x + self.offset_x;
         let y = y + self.offset_y;

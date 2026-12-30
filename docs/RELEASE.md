@@ -1,5 +1,17 @@
 # Release notes
 
+## v0.8.0
+
+### Feature
+
+- **Zen and Graph views are remembered across reboot** — the last chosen
+  view is restored at startup instead of resetting to the default view.
+
+### Fix
+
+- **Pause always resumes on start** — pausing is transient, so a paused
+  panel is never restored after a reboot.
+
 ## v0.7.0
 
 ### Feature

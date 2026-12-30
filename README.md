@@ -10,7 +10,7 @@ streams CPU and GPU temperatures onto the panel in crisp **1-bit** — every
 frame is exactly black or white, so what you see is exactly what the panel
 shows.
 
-> **v0.6.2 · Windows x64 · Rust (GNU toolchain) · MIT**
+> **v0.7.0 · Windows x64 · Rust (GNU toolchain) · MIT**
 
 ---
 
@@ -35,10 +35,11 @@ The design system is a single, pixel-exact visual language — **Split + Polish 
 - **Main** — CPU and GPU temperatures and load %, split halves, tabular digits that never shift.
 - **Warning / Critical** — the offending sensor is named, with per-sensor thresholds (CPU 75/85 °C, GPU 78/86 °C).
 - **No-signal (partial / full)** — healthy sensors stay visible; a calm frame explains what's missing.
-- **Graph** — CPU vs GPU history with distinct endpoint markers.
+- **Graph** — CPU vs GPU history with distinct endpoint markers (tray-switchable).
+- **Zen** — KELV-rendered, not firmware: a letter-spaced "ZEN MODE" header and a single CPU temperature.
 - **Splash** — the Kelvin Aperture mark and a progress bar that fills over 2400 ms.
 
-All 9 reference frames live in [`kelv-design/frames/`](kelv-design/frames/) —
+All 11 reference frames live in [`kelv-design/frames/`](kelv-design/frames/) —
 `.png`, `.rgb565` and `.1bit` — generated and verified by one script.
 
 ## 🌡️ Sensor coverage
@@ -131,6 +132,7 @@ see [`docs/RELEASE.md`](docs/RELEASE.md) and [`ROADMAP.md`](ROADMAP.md).
 ## 📚 Documentation
 
 - [`docs/RELEASE.md`](docs/RELEASE.md) — release notes & build instructions
+- [`docs/RELEASE-GUIDELINE.md`](docs/RELEASE-GUIDELINE.md) — uniform tag, title, notes, and attachment rules
 - [`ROADMAP.md`](ROADMAP.md) — where kelv is headed
 - [`drivers/README.md`](drivers/README.md) — PawnIO, module provenance & licenses
 - [`kelv-design/README.md`](kelv-design/README.md) — the visual system, tokens, and asset generation

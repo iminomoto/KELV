@@ -1,16 +1,21 @@
 # Roadmap
 
-## Now — v0.6.2
+## Now — v0.7.0
 
 - Windows x64, native Rust, GNU toolchain.
 - 1-bit LM360 dashboard (Main, Warning, Critical, Stale, Edge,
   No-signal, Graph) + boot splash.
+- Zen view rendered by KELV (letter-spaced header, single CPU
+  temperature) and Graph view, both switched from the tray — the LM360
+  has no physical controls.
 - CPU (AMD 17h/19h/1Ah, Intel Family 6) via PawnIO; GPU via one
   selected vendor user-mode provider; RAM metrics.
 - CPU load % (`GetSystemTimes` busy share); GPU load % (NVAPI utilization
   callback on NVIDIA, PDH `GPU Engine` counters on AMD / Intel).
-- Tray app, install/boot task, clean uninstall, diagnostics
-  (`--self-test`, `--benchmark`, `--dump-frame`, `--dump-splash`).
+- Bahnschrift Bold panel text (Segoe UI fallback).
+- Tray app, install/boot task, uninstall that fully removes the install
+  folder after reboot, diagnostics (`--self-test`, `--benchmark`,
+  `--dump-frame`, `--dump-splash`).
 - CI: tests, clippy, release build on `windows-latest`.
 - OLED/LCD burn-in protection (`SHIFT` handling without exposing 1 px
   seams on full-bleed Split halves).
@@ -18,8 +23,6 @@
 
 ## Next
 
-- Live dashboard renderer switching between Main / Graph
-  views from the tray (the LM360 has no physical controls).
 - Trusted code signing for releases — only when a certificate that
   actually reduces SmartScreen/antivirus flags is available. Self-signed
   certificates do **not** help, so they will not be used.

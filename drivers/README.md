@@ -91,9 +91,9 @@ value and no `--no-cpu`):
   PawnIO and never extract or load either module.
 * `--uninstall` removes the `KELV` task, installed exe, logs, and both
   extracted modules (`%LOCALAPPDATA%\KELV\modules\AMDFamily17.bin` and
-  `IntelMSR.bin`), while leaving the shared system `PawnIO` installation
-  intact so other tools (FanControl, LibreHardwareMonitor, OpenRGB) keep
-  working.
+  `IntelMSR.bin`), and the install folder is deleted after the reboot.
+  The shared system `PawnIO` installation stays intact so other tools
+  (FanControl, LibreHardwareMonitor, OpenRGB) keep working.
 * On exit, transient files in `%TEMP%\KELV\` (`PawnIO_setup-<pid>.exe`
   and `schtasks-<pid>.out`) are deleted, stale leftovers are swept on
   startup, and the empty temp directory is removed. PawnIO is a shared,

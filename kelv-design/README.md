@@ -9,8 +9,9 @@ The single source of truth for the visual system of **kelv** on the
 - **Color constraint:** Strict 1-bit (`#000000` / `#FFFFFF` → `0x0000` / `0xFFFF`
   RGB565 LE, 153,600 bytes per frame)
 - **Type rule:** Hard **16 px** minimum across every in-panel label;
-  Bahnschrift Condensed Bold (or DIN Condensed) thresholded to hard 1-bit
-  edges; tabular digit slots so values never shift horizontally
+  Bahnschrift Bold (SemiCondensed for headers), Segoe UI fallback,
+  thresholded to hard 1-bit edges; tabular digit slots so values never
+  shift horizontally
 - **Target toolchain:** `x86_64-pc-windows-gnu`, `windows-sys`, zero runtime
   GUI/web dependencies
 
@@ -22,10 +23,10 @@ The single source of truth for the visual system of **kelv** on the
 | Application icon | ✅ Done — 9-entry `kelv-app.ico` → `assets/app.ico` |
 | Theme-aware tray icons | ✅ Done — `assets/tray-dark.ico` / `tray-light.ico` |
 | Identity (manifest, labels, paths) | ✅ Done — `KELV` everywhere |
-| Live dashboard renderer | ✅ Done — Main / Warning / Critical / Stale (live view switching deferred) |
+| Live dashboard renderer | ✅ Done — Main / Warning / Critical / Stale / Graph / Zen (v0.7.0) |
 | Load % telemetry | ✅ Done — v0.6.0 |
-| Tray view switching | ⏳ Deferred |
-| Burn-in protection | ⏳ Deferred |
+| Tray view switching | ✅ Done — Graph view toggle (v0.7.0) |
+| Burn-in protection | ✅ Done — seam-free `SHIFT` (v0.6.2) |
 
 ## Folder contents
 
@@ -78,6 +79,9 @@ The single source of truth for the visual system of **kelv** on the
    - `10-graph`: 1 px crossing halo on the dashed GPU trace and distinct
      endpoint markers (CPU solid disc vs GPU framed square) so coinciding
      values remain readable.
+8. **Added `11-zen` mockup:** KELV-rendered Zen view — letter-spaced
+   `"ZEN MODE"` header, divider, and a single CPU temperature with a
+   bottom-aligned unit, replacing the firmware ZEN screen (v0.7.0).
 
 ## Implemented wiring
 
@@ -109,22 +113,18 @@ The single source of truth for the visual system of **kelv** on the
   `%LOCALAPPDATA%\KELV`, `%TEMP%\KELV`, `KELV` task, `KELV-LM360`
   mutex, `kelv.exe`).
 
-## Deferred for later implementation
+## Previously deferred, now done
 
-Intentionally left out of this design & asset pass:
-
-- **Live dashboard renderer:** Switching `src/renderer.rs` from the
-  earlier dashboard cards/rings/waves to the KELV split dashboard frames
-  (01-main .. 10-graph), the 16 px floor tokens, and the no-meter layout.
-- **OLED/LCD burn-in protection:** Handling `SHIFT` in `src/renderer.rs`
-  without exposing 1 px seams on full-bleed Split halves or clipping
-  the 8 px Critical checker frame.
-- **CPU & GPU load % telemetry:** Extending `Snapshot` (`src/sensors.rs`)
-  with `GetSystemTimes` CPU utilization and vendor GPU utilization
+- **Live dashboard renderer** (v0.6.0–v0.7.0): `src/renderer.rs` renders
+  the KELV split dashboard frames (01-main .. 10-graph, plus 11-zen),
+  the 16 px floor tokens, and the no-meter layout.
+- **OLED/LCD burn-in protection** (v0.6.2): `SHIFT` in `src/renderer.rs`
+  no longer exposes 1 px seams on full-bleed Split halves.
+- **CPU & GPU load % telemetry** (v0.6.0): `Snapshot` carries
+  `GetSystemTimes` CPU utilization and vendor GPU utilization
   (`nvapi64.dll`, `atiadlxx.dll`, `ControlLib.dll`).
-- **Tray view switching:** Adding Main / Graph
-  mode selection and info/details exposure via `src/tray.rs` (since the
-  LM360 has no physical buttons/touch).
+- **Tray view switching** (v0.7.0): Main / Graph / Zen mode selection
+  via `src/tray.rs` (the LM360 has no physical buttons/touch).
 
 ## Regenerating & checking
 

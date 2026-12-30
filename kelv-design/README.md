@@ -34,7 +34,7 @@ The single source of truth for the visual system of **kelv** on the
 | [`tokens/kelv_tokens.rs`](tokens/kelv_tokens.rs) | Rust design tokens + compile-time geometry, slot, threshold, and Bayer invariants |
 | [`brand/`](brand) | Canonical Kelvin Aperture SVGs (24×24 primary + small cut, 3.6-unit clearspace cards, canonical lockups) |
 | [`icons/`](icons) | Transparent-background Windows tray PNGs (16..256 px, strictly 2 ARGB colors) + multi-size `kelv-tray-white.ico` / `kelv-tray-black.ico` + curated 9-entry `kelv-app.ico` |
-| [`frames/`](frames) | 10 pixel-exact 320×240 frames (`00-splash`..`10-graph`, no `02-minimal` in `.png`, `.rgb565`, `.1bit`), `00-splash-sequence.png`, `contact-sheet.png`, and `SHA256SUMS` |
+| [`frames/`](frames) | 11 pixel-exact 320×240 frames (`00-splash`..`10-graph` + `11-zen` mockup, no `02-minimal` in `.png`, `.rgb565`, `.1bit`), `00-splash-sequence.png`, `contact-sheet.png`, and `SHA256SUMS` |
 | [`store-assets/`](store-assets) | Store-ready mark and tiles (44..2048 px) |
 | [`generate_assets.ps1`](generate_assets.ps1) | Native Windows generator (WPF Bahnschrift Condensed Bold + .NET) that rebuilds and verifies all `icons/` and `frames/` |
 

@@ -439,7 +439,7 @@ public static class KelvGenerator {
         return DrawLetterspacedStyle(buf, x, y, text, size, fg, gap, anchorY, TF_SEMI);
     }
 
-    static void DrawTemp(bool[] buf, int cx, int cy, string tempStr, double sz, double unitSz, int slot, bool fg, bool hollow) {
+    static void DrawTemp(bool[] buf, int cx, int cy, string tempStr, double sz, double unitSz, int slot, bool fg, bool hollow, bool unitBottom) {
         int count = tempStr.Length;
         int unitGap = 2;
         int unitReserve = (int)Math.Round(26.0 * unitSz / 24.0);
@@ -463,8 +463,9 @@ public static class KelvGenerator {
             BlitMask(buf, m, gx, gy, fg);
         }
 
-        Mask2D unit = RasterizeTextMask("°C", unitSz, true);
-        BlitMask(buf, unit, sx + count * slot + unitGap, topBase, fg);
+        Mask2D unit = RasterizeTextMask("\u00B0C", unitSz, true);
+        int unitY = unitBottom ? (cy + maxH / 2 - unit.Height) : topBase;
+        BlitMask(buf, unit, sx + count * slot + unitGap, unitY, fg);
     }
 
     static void DrawSegments(bool[] buf, int x0, int y0, bool fg, int filled, bool stale, int segW, int segH, int step) {
@@ -504,7 +505,7 @@ public static class KelvGenerator {
         FillRect(buf, x0, 0, x0 + 159, 191, bg);
         DrawLetterspaced(buf, labelX, loadY, label, 22, fg, 5, 0);
         DrawText(buf, loadRight, loadY, loadStr, 22, fg, 2, 0);
-        DrawTemp(buf, tempCx, tempCy, tempStr, tempSz, unitSz, slot, fg, stale);
+        DrawTemp(buf, tempCx, tempCy, tempStr, tempSz, unitSz, slot, fg, stale, false);
         if (!string.IsNullOrEmpty(warnThreshold)) {
             string words = string.Format("OVER {0}", warnThreshold);
             Mask2D wm = RasterizeTextMask(words, 16, true);
@@ -567,7 +568,7 @@ public static class KelvGenerator {
     static bool[] Frame03WarningGpu() {
         bool[] buf = NewCanvas(true);
         DrawHalf(buf, 0, true, false, "CPU", "42%", "62", 92, 24, 50, null, false, 8, 152, 16, 80, 120);
-        DrawHalf(buf, 160, true, false, "GPU", "91%", "84", 92, 24, 50, "78°C", false, 176, 304, 18, 240, 112);
+        DrawHalf(buf, 160, true, false, "GPU", "91%", "84", 92, 24, 50, "78\u00B0C", false, 176, 304, 18, 240, 112);
         DrawRamBand(buf, 64, false, true, false, 8, 192, 239, 112, 123, 205);
         DrawCheckerFrame(buf, 160, 0, 319, 191, 12, false, true);
         return buf;
@@ -578,7 +579,7 @@ public static class KelvGenerator {
         DrawHalf(buf, 0, false, true, "CPU", "98%", "96", 80, 21, 44, null, false, 16, 144, 44, 80, 132);
         DrawHalf(buf, 160, true, false, "GPU", "91%", "84", 80, 21, 44, null, false, 176, 304, 44, 240, 132);
         FillRect(buf, 0, 0, 319, 31, false);
-        DrawText(buf, 160, 20, "!! CPU CRIT >=85°C", 19, true, 1, 1);
+        DrawText(buf, 160, 20, "!! CPU CRIT >=85\u00B0C", 19, true, 1, 1);
         DrawRamBand(buf, 64, true, false, false, 16, 192, 239, 112, 123, 205);
         DrawCheckerFrame(buf, 0, 0, 319, 239, 8, true, false);
         return buf;
@@ -630,6 +631,18 @@ public static class KelvGenerator {
         return buf;
     }
 
+    static bool[] Frame11Zen() {
+        // Zen mockup: "ZEN MODE" header + divider, one CPU temperature with a
+        // bottom-aligned \u00B0C unit, no logo, no meters, no split halves, no
+        // RAM band. Uninverted black canvas, one 92 px temperature.
+        bool[] buf = NewCanvas(false);
+        int hdrW = MeasureLetterspacedWidth("ZEN MODE", 16, 12, TF_SEMI);
+        DrawLetterspaced(buf, 160 - hdrW / 2, 52, "ZEN MODE", 16, true, 12, 0);
+        FillRect(buf, 48, 80, 271, 80, true);
+        DrawTemp(buf, 159, 143, "55", 92, 24, 50, true, false, true);
+        return buf;
+    }
+
     static int TempToGraphY(int c) {
         if (c < 30) c = 30;
         if (c > 100) c = 100;
@@ -653,10 +666,10 @@ public static class KelvGenerator {
 
         // Legend chips: CPU black-on-white outlined, GPU white-on-black solid
         StrokeRect(buf, 8, 8, 8 + 79 - 1, 8 + 27 - 1, 2, false);
-        DrawText(buf, 8 + 39, 8 + 13, "CPU 62°", 16, false, 1, 1);
+        DrawText(buf, 8 + 39, 8 + 13, "CPU 62\u00B0", 16, false, 1, 1);
 
         FillRect(buf, 94, 8, 94 + 79 - 1, 8 + 27 - 1, false);
-        DrawText(buf, 94 + 39, 8 + 13, "GPU 54°", 16, true, 1, 1);
+        DrawText(buf, 94 + 39, 8 + 13, "GPU 54\u00B0", 16, true, 1, 1);
 
         DrawText(buf, 304, 21, "-60S", 16, false, 2, 1);
 
@@ -671,7 +684,7 @@ public static class KelvGenerator {
         DrawText(buf, 40, y40, "40", 16, false, 2, 1);
         DrawText(buf, 40, y60, "60", 16, false, 2, 1);
         DrawText(buf, 40, y80, "80", 16, false, 2, 1);
-        DrawText(buf, 303, y80 - 6, "THR 80°", 16, false, 2, 2);
+        DrawText(buf, 303, y80 - 6, "THR 80\u00B0", 16, false, 2, 2);
 
         // 30 C baseline (y=204, 2 px) + axis labels
         FillRect(buf, 48, 204, 303, 205, false);
@@ -817,6 +830,7 @@ public static class KelvGenerator {
             new KeyValuePair<string, KeyValuePair<string, bool[]>>("08-no-signal-partial", new KeyValuePair<string, bool[]>("08 NO SIGNAL PARTIAL", Frame08NoSignalPartial())),
             new KeyValuePair<string, KeyValuePair<string, bool[]>>("09-no-signal-full", new KeyValuePair<string, bool[]>("09 NO SIGNAL FULL", Frame09NoSignalFull())),
             new KeyValuePair<string, KeyValuePair<string, bool[]>>("10-graph", new KeyValuePair<string, bool[]>("10 GRAPH HALO+MARKERS", Frame10Graph())),
+            new KeyValuePair<string, KeyValuePair<string, bool[]>>("11-zen", new KeyValuePair<string, bool[]>("11 ZEN CPU ONLY", Frame11Zen())),
         };
 
         foreach (var item in specs) {

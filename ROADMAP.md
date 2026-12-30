@@ -3,8 +3,8 @@
 ## Now — v0.6.2
 
 - Windows x64, native Rust, GNU toolchain.
-- 1-bit LM360 dashboard (Main, Warning, Critical, Calibration,
-  Stale, Edge, No-signal, Graph) + boot splash.
+- 1-bit LM360 dashboard (Main, Warning, Critical, Stale, Edge,
+  No-signal, Graph) + boot splash.
 - CPU (AMD 17h/19h/1Ah, Intel Family 6) via PawnIO; GPU via one
   selected vendor user-mode provider; RAM metrics.
 - CPU load % (`GetSystemTimes` busy share); GPU load % (NVAPI utilization
@@ -18,7 +18,7 @@
 
 ## Next
 
-- Live dashboard renderer switching between Main / Graph / Calibration
+- Live dashboard renderer switching between Main / Graph
   views from the tray (the LM360 has no physical controls).
 - Trusted code signing for releases — only when a certificate that
   actually reduces SmartScreen/antivirus flags is available. Self-signed

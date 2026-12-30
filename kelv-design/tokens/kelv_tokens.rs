@@ -242,13 +242,6 @@ pub const GRAPH_LEGEND_CPU_OUTLINE: u32 = 2;
 pub const GRAPH_LEGEND_GPU_BG: u32 = BLACK;
 pub const GRAPH_LEGEND_GPU_FG: u32 = WHITE;
 
-// Calibration swatches: 56 x 24 px interiors (multiples of 4), filling 60 x 28 boxes.
-pub const CALIB_SWATCH_OUTER_W: u32 = 60;
-pub const CALIB_SWATCH_OUTER_H: u32 = 28;
-pub const CALIB_SWATCH_BORDER: u32 = 2;
-pub const CALIB_SWATCH_INNER_W: u32 = 56;
-pub const CALIB_SWATCH_INNER_H: u32 = 24;
-
 // Kelvin Aperture mark, 24x24 grid, centre (12, 12).
 // Canonical geometry for >= 24 px; small cut for < 24 px.
 pub const MARK_GRID: f32 = 24.0;
@@ -277,7 +270,6 @@ pub const BAYER_4X4: [[u32; 4]; 4] = [
 pub const DITHER_TILE: u32 = 4;
 pub const TONE_12_COUNT: u32 = 2; // 12.5% background field only
 pub const TONE_25_COUNT: u32 = 4; // 25% stale/inactive only
-pub const TONE_50_COUNT: u32 = 8; // 50% calibration only
 
 pub const fn bayer_on(x: u32, y: u32, count: u32) -> bool {
     BAYER_4X4[(y % DITHER_TILE) as usize][(x % DITHER_TILE) as usize] < count
@@ -372,17 +364,11 @@ const _: () = assert!(
         < (PANEL_W - STALE_SPINE_W) / 2
 );
 
-// Calibration swatch invariants.
-const _: () = assert!(CALIB_SWATCH_INNER_W + 2 * CALIB_SWATCH_BORDER == CALIB_SWATCH_OUTER_W);
-const _: () = assert!(CALIB_SWATCH_INNER_H + 2 * CALIB_SWATCH_BORDER == CALIB_SWATCH_OUTER_H);
-const _: () = assert!(CALIB_SWATCH_INNER_W % DITHER_TILE == 0 && CALIB_SWATCH_INNER_H % DITHER_TILE == 0);
-
 // Threshold & dither invariants.
 const _: () = assert!(CPU_WARN_C_DEFAULT < CPU_CRITICAL_C_DEFAULT);
 const _: () = assert!(GPU_WARN_C_DEFAULT < GPU_CRITICAL_C_DEFAULT);
 const _: () = assert!(bayer_tile_on_count(TONE_12_COUNT) == 2);
 const _: () = assert!(bayer_tile_on_count(TONE_25_COUNT) == 4);
-const _: () = assert!(bayer_tile_on_count(TONE_50_COUNT) == 8);
 const _: () = assert!(PANEL_W % DITHER_TILE == 0 && PANEL_H % DITHER_TILE == 0);
 const _: () = assert!(HALF_W % DITHER_TILE == 0 && SPLIT_ZONE_H % DITHER_TILE == 0);
 const _: () = assert!(RAM_BAND_H % DITHER_TILE == 0);

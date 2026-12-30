@@ -38,7 +38,7 @@ The design system is a single, pixel-exact visual language — **Split + Polish 
 - **Graph** — CPU vs GPU history with distinct endpoint markers.
 - **Splash** — the Kelvin Aperture mark and a progress bar that fills over 2400 ms.
 
-All 10 reference frames live in [`kelv-design/frames/`](kelv-design/frames/) —
+All 9 reference frames live in [`kelv-design/frames/`](kelv-design/frames/) —
 `.png`, `.rgb565` and `.1bit` — generated and verified by one script.
 
 ## 🌡️ Sensor coverage

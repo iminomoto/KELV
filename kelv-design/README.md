@@ -78,8 +78,6 @@ The single source of truth for the visual system of **kelv** on the
    - `10-graph`: 1 px crossing halo on the dashed GPU trace and distinct
      endpoint markers (CPU solid disc vs GPU framed square) so coinciding
      values remain readable.
-8. **Fixed `05-calibration` swatch bug:** Filled the full 56×24 px dither
-   interiors inside 60×28 px boxes with no 4 px bottom gap.
 
 ## Implemented wiring
 
@@ -124,7 +122,7 @@ Intentionally left out of this design & asset pass:
 - **CPU & GPU load % telemetry:** Extending `Snapshot` (`src/sensors.rs`)
   with `GetSystemTimes` CPU utilization and vendor GPU utilization
   (`nvapi64.dll`, `atiadlxx.dll`, `ControlLib.dll`).
-- **Tray view switching:** Adding Main / Graph / Calibration
+- **Tray view switching:** Adding Main / Graph
   mode selection and info/details exposure via `src/tray.rs` (since the
   LM360 has no physical buttons/touch).
 

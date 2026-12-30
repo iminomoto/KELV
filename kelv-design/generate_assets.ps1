@@ -34,7 +34,7 @@ public static class KelvGenerator {
 
     const int TONE_12 = 2;
     const int TONE_25 = 4;
-    const int TONE_50 = 8;
+
 
     static readonly System.Windows.Media.FontFamily BAHN = new System.Windows.Media.FontFamily("Bahnschrift");
     static readonly Typeface TF_COND = new Typeface(BAHN, FontStyles.Normal, FontWeights.Bold, FontStretches.Condensed);
@@ -584,55 +584,6 @@ public static class KelvGenerator {
         return buf;
     }
 
-    static bool[] Frame05Calibration() {
-        bool[] buf = NewCanvas(true);
-        StrokeRect(buf, 0, 0, 319, 239, 2, false);
-        // Corner overscan ticks
-        FillRect(buf, 0, 0, 24, 3, false); FillRect(buf, 0, 0, 3, 24, false);
-        FillRect(buf, 295, 0, 319, 3, false); FillRect(buf, 316, 0, 319, 24, false);
-        FillRect(buf, 0, 236, 24, 239, false); FillRect(buf, 0, 215, 3, 239, false);
-        FillRect(buf, 295, 236, 319, 239, false); FillRect(buf, 316, 215, 319, 239, false);
-
-        DrawText(buf, 16, 7, "16PX CPU 42% 62°C", 16, false, 0, 0);
-        DrawText(buf, 16, 25, "22PX GPU 38% 54°C", 22, false, 0, 0);
-
-        // Full 56x24 interiors (multiples of 4) inside 60x28 boxes at y=48..75 — zero bottom gap
-        string[] labels = { "12.5 FIELD", "25 STALE", "25 STALE/B", "50 CAL" };
-        int[] counts = { TONE_12, TONE_25, TONE_25, TONE_50 };
-        bool[] onBlack = { false, false, true, false };
-        for (int i = 0; i < 4; i++) {
-            int x = 16 + i * 76;
-            if (onBlack[i]) {
-                FillRect(buf, x, 48, x + 59, 75, false);
-                DrawDither(buf, x + 2, 50, 56, 24, true, counts[i]);
-            } else {
-                StrokeRect(buf, x, 48, x + 59, 75, 2, false);
-                DrawDither(buf, x + 2, 50, 56, 24, false, counts[i]);
-            }
-            DrawText(buf, x + 30, 80, labels[i], 16, false, 1, 0);
-        }
-
-        int[] widths = { 1, 2, 4 };
-        for (int i = 0; i < 3; i++) {
-            int cy = 106 + i * 15;
-            DrawText(buf, 16, cy, string.Format("{0}PX", widths[i]), 16, false, 0, 1);
-            int yTop = cy - widths[i] / 2;
-            FillRect(buf, 64, yTop, 303, yTop + widths[i] - 1, false);
-        }
-
-        DrawCheckerBox(buf, 16, 148, 159, 179);
-        StrokeRect(buf, 16, 148, 159, 179, 2, false);
-        DrawText(buf, 172, 149, "ALARM", 16, false, 0, 0);
-        DrawText(buf, 172, 167, "CHECKER 4PX", 16, false, 0, 0);
-
-        // Inset RAM band sample (identical 20x22 segment geometry, 8 px edge margin)
-        FillRect(buf, 8, 188, 311, 235, false);
-        DrawLetterspaced(buf, 16, 211, "RAM", 20, true, 5, 1);
-        DrawText(buf, 120, 211, "64%", 20, true, 2, 1);
-        DrawSegments(buf, 123, 201, true, 5, false, 20, 22, 24);
-        return buf;
-    }
-
     static bool[] Frame06Stale() {
         bool[] buf = NewCanvas(true);
         // Centers shifted outward (76 / 244) so even 3-digit temps clear the 16 px spine
@@ -861,7 +812,6 @@ public static class KelvGenerator {
             new KeyValuePair<string, KeyValuePair<string, bool[]>>("01-main", new KeyValuePair<string, bool[]>("01 MAIN F 92PX", Frame01Main())),
             new KeyValuePair<string, KeyValuePair<string, bool[]>>("03-warning-gpu", new KeyValuePair<string, bool[]>("03 WARNING GPU 78C", Frame03WarningGpu())),
             new KeyValuePair<string, KeyValuePair<string, bool[]>>("04-critical", new KeyValuePair<string, bool[]>("04 CRITICAL CPU >=85C", Frame04Critical())),
-            new KeyValuePair<string, KeyValuePair<string, bool[]>>("05-calibration", new KeyValuePair<string, bool[]>("05 CALIBRATION", Frame05Calibration())),
             new KeyValuePair<string, KeyValuePair<string, bool[]>>("06-stale", new KeyValuePair<string, bool[]>("06 STALE HOLLOW+SPINE", Frame06Stale())),
             new KeyValuePair<string, KeyValuePair<string, bool[]>>("07-edge", new KeyValuePair<string, bool[]>("07 EDGE 100C/100%/98%", Frame07Edge())),
             new KeyValuePair<string, KeyValuePair<string, bool[]>>("08-no-signal-partial", new KeyValuePair<string, bool[]>("08 NO SIGNAL PARTIAL", Frame08NoSignalPartial())),

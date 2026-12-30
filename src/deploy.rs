@@ -548,6 +548,12 @@ pub fn uninstall() -> Result<DeployReport, String> {
             logging::install(&message);
             report.messages.push(message);
             logging::remove_log_directory();
+            // Detached helper removes the install folder once this process has
+            // exited; the reboot-scheduled deletion above stays as fallback.
+            spawn_cleanup_helper(&installed);
+            report
+                .messages
+                .push("uninstall: install folder cleanup scheduled".to_owned());
         } else {
             stop_installed_copy(&installed)?;
             if installed.exists() {
@@ -577,6 +583,42 @@ pub fn uninstall() -> Result<DeployReport, String> {
             .push("uninstall: no installed copy found".to_owned());
     }
     Ok(report)
+}
+
+/// Spawns a detached `--cleanup` helper from the installed exe. The helper
+/// runs after this process exits and removes the exe and install folders
+/// that cannot be deleted while the uninstalling process is still running.
+fn spawn_cleanup_helper(installed: &Path) {
+    let _ = std::process::Command::new(installed)
+        .arg("--cleanup")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+}
+
+/// `--cleanup` entry point: finishes a self-uninstall by removing the
+/// installed exe and its folders. Aborts if the uninstall entry reappears
+/// (a reinstall raced the cleanup).
+pub fn cleanup_after_uninstall() {
+    std::thread::sleep(Duration::from_secs(2));
+    if uninstall_entry_exists() {
+        return;
+    }
+    let Some(installed) = installed_exe() else {
+        return;
+    };
+    if installed.exists() {
+        let _ = fs::remove_file(&installed);
+    }
+    remove_modules(installed.parent().and_then(Path::parent));
+    logging::remove_log_directory();
+    if let Some(directory) = installed.parent() {
+        let _ = fs::remove_dir(directory);
+        if let Some(base) = directory.parent() {
+            let _ = fs::remove_dir(base);
+        }
+    }
 }
 
 /// Only the signed PawnIO module matching the detected CPU vendor may be

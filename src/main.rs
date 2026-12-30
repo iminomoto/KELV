@@ -69,6 +69,10 @@ fn run() -> i32 {
             gpu_driver_enabled(&arguments),
         ),
         Some("--uninstall") => run_uninstall(),
+        Some("--cleanup") => {
+            deploy::cleanup_after_uninstall();
+            0
+        }
         Some("--self-test") => {
             self_test(cpu_driver_enabled(&arguments), gpu_driver_enabled(&arguments))
         }

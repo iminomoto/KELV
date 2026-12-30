@@ -1,8 +1,9 @@
 //! Tray settings persistence in `HKCU\Software\KELV`.
 //!
-//! Zen, Graph, and Pause survive a reboot; Brightness is a one-shot
-//! panel command (consumed once by the stream loop), not a setting, so it
-//! is not stored. Missing values fall back to the defaults.
+//! Only the Zen and Graph views survive a reboot. Pause is transient —
+//! the app always starts resumed, so a forgotten pause can't strand the
+//! panel — and Brightness is a one-shot panel command (consumed once by
+//! the stream loop), not a setting. Missing values fall back to defaults.
 
 use std::ptr;
 use windows_sys::Win32::Foundation::GetLastError;
@@ -14,13 +15,11 @@ use windows_sys::Win32::System::Registry::{
 pub const SETTINGS_KEY: &str = r"Software\KELV";
 const VALUE_ZEN: &str = "Zen";
 const VALUE_GRAPH: &str = "Graph";
-const VALUE_PAUSED: &str = "Paused";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
     pub zen: bool,
     pub graph: bool,
-    pub paused: bool,
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -54,7 +53,6 @@ fn load_from(subkey: &str) -> Settings {
     }
     settings.zen = read_bool(key, VALUE_ZEN);
     settings.graph = read_bool(key, VALUE_GRAPH);
-    settings.paused = read_bool(key, VALUE_PAUSED);
     unsafe { RegCloseKey(key) };
     settings
 }
@@ -78,11 +76,7 @@ fn save_to(subkey: &str, settings: &Settings) -> bool {
         return false;
     }
     let mut ok = true;
-    for (name, value) in [
-        (VALUE_ZEN, settings.zen),
-        (VALUE_GRAPH, settings.graph),
-        (VALUE_PAUSED, settings.paused),
-    ] {
+    for (name, value) in [(VALUE_ZEN, settings.zen), (VALUE_GRAPH, settings.graph)] {
         let data = u32::from(value);
         if unsafe {
             RegSetValueExW(
@@ -143,14 +137,12 @@ mod tests {
         let wanted = Settings {
             zen: true,
             graph: true,
-            paused: true,
         };
         assert!(save_to(TEST_KEY, &wanted));
         assert_eq!(load_from(TEST_KEY), wanted);
         let other = Settings {
             zen: false,
             graph: true,
-            paused: false,
         };
         assert!(save_to(TEST_KEY, &other));
         assert_eq!(load_from(TEST_KEY), other);

@@ -31,7 +31,8 @@ impl Control {
     fn from_settings(settings: crate::settings::Settings) -> Self {
         Self {
             running: Arc::new(AtomicBool::new(true)),
-            paused: Arc::new(AtomicBool::new(settings.paused)),
+            // Pause is transient: always start resumed, whatever was saved.
+            paused: Arc::new(AtomicBool::new(false)),
             zen: Arc::new(AtomicBool::new(settings.zen)),
             graph: Arc::new(AtomicBool::new(settings.graph)),
             brightness: Arc::new(AtomicI32::new(0)),
@@ -46,7 +47,6 @@ impl Control {
         crate::settings::save(&crate::settings::Settings {
             zen: self.zen(),
             graph: self.graph(),
-            paused: self.paused(),
         });
     }
 
@@ -59,8 +59,8 @@ impl Control {
     }
 
     pub fn toggle_pause(&self) {
+        // Transient: not persisted, so a reboot always resumes the panel.
         self.paused.fetch_xor(true, Ordering::AcqRel);
-        self.persist();
     }
 
     pub fn zen(&self) -> bool {
@@ -429,12 +429,12 @@ mod tests {
         crate::settings::save(&crate::settings::Settings {
             zen: true,
             graph: true,
-            paused: true,
         });
         let control = Control::new();
         assert!(control.zen());
         assert!(control.graph());
-        assert!(control.paused());
+        // Pause never restores: the app always starts resumed.
+        assert!(!control.paused());
         crate::settings::remove();
         let fresh = Control::new();
         assert!(!fresh.zen());

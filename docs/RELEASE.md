@@ -4,9 +4,9 @@
 
 Minimal mode was removed entirely:
 
-- The tray minimal switch and the firmware zen screen command it replaced
-  are gone; the dashboard now only renders Main / Warning / Critical /
-  Stale states.
+- The tray minimal switch is gone; Zen mode (firmware ZEN screen) is
+  restored as a tray toggle. The dashboard now only renders Main /
+  Warning / Critical / Stale states.
 - `State::Minimal`, `Dashboard::set_minimal` and `--dump-minimal` were
   removed from the renderer and CLI, and the unused 96 px font variants
   (Temp96 / Unit96) were dropped.

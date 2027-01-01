@@ -72,10 +72,17 @@ impl IntelCpu {
     }
 }
 
-/// `IA32_TEMPERATURE_TARGET` bits 23:16 hold TjMax; a failed read falls back
-/// to 100°C, matching LibreHardwareMonitor.
+/// `IA32_TEMPERATURE_TARGET` bits 23:16 hold TjMax; a failed read or a zero
+/// field falls back to 100°C, matching LibreHardwareMonitor. Some firmware
+/// leaves the MSR readable but zeroed, which would otherwise turn the
+/// digital delta into large negative temperatures.
 fn tj_max_from_msr(value: Option<u64>) -> f32 {
-    value.map_or(DEFAULT_TJ_MAX, |raw| ((raw as u32 >> 16) & 0xFF) as f32)
+    let tj_max = value.map_or(0, |raw| (raw as u32 >> 16) & 0xFF);
+    if tj_max == 0 {
+        DEFAULT_TJ_MAX
+    } else {
+        tj_max as f32
+    }
 }
 
 fn decode_therm_status(raw: u64, tj_max: f32) -> Option<f32> {
@@ -108,11 +115,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tj_max_decodes_bits_23_16_and_falls_back_only_on_read_failure() {
+    fn tj_max_decodes_bits_23_16_and_falls_back_on_zero_or_read_failure() {
         assert_eq!(tj_max_from_msr(Some(0x0064_0000)), 100.0);
         assert_eq!(tj_max_from_msr(Some(0x006E_FFFF)), 110.0);
-        assert_eq!(tj_max_from_msr(Some(0)), 0.0);
+        assert_eq!(tj_max_from_msr(Some(0)), 100.0);
+        assert_eq!(tj_max_from_msr(Some(0x0000_FFFF)), 100.0);
         assert_eq!(tj_max_from_msr(None), 100.0);
+    }
+
+    #[test]
+    fn decoded_msr_values_match_real_world_readings() {
+        // Typical desktop TjMax (100°C), captured package status at moderate
+        // load (delta 50°C, thermal status flag set) and near TCC (delta 8°C).
+        let tj_max = tj_max_from_msr(Some(0x0000_0000_0064_0000));
+        assert_eq!(tj_max, 100.0);
+        assert_eq!(
+            temperature_with(tj_max, |msr| match msr {
+                IA32_PACKAGE_THERM_STATUS => Some(0x8032_0001),
+                _ => None,
+            }),
+            Some((IA32_PACKAGE_THERM_STATUS, 0x8032_0001, 50.0))
+        );
+        assert_eq!(
+            decode_therm_status(0x8008_0000, tj_max),
+            Some(92.0)
+        );
+        // Mobile-style TjMax (105°C) with a high-temperature package reading.
+        let mobile_tj_max = tj_max_from_msr(Some(0x0069_0000));
+        assert_eq!(mobile_tj_max, 105.0);
+        assert_eq!(decode_therm_status(0x800F_0000, mobile_tj_max), Some(90.0));
+    }
+
+    #[test]
+    fn zero_tj_max_msr_never_produces_negative_temperature() {
+        // Firmware that leaves IA32_TEMPERATURE_TARGET readable but zeroed
+        // must use the 100°C default rather than decoding 0 - delta.
+        let tj_max = tj_max_from_msr(Some(0));
+        assert_eq!(tj_max, 100.0);
+        let result = temperature_with(tj_max, |msr| match msr {
+            IA32_PACKAGE_THERM_STATUS => Some(0x8032_0000),
+            _ => None,
+        });
+        assert_eq!(
+            result,
+            Some((IA32_PACKAGE_THERM_STATUS, 0x8032_0000, 50.0))
+        );
+        let temperature = result.expect("valid reading").2;
+        assert!(temperature >= 0.0);
     }
 
     #[test]

@@ -35,7 +35,7 @@ The single source of truth for the visual system of **kelv** on the
 | [`tokens/kelv_tokens.rs`](tokens/kelv_tokens.rs) | Rust design tokens + compile-time geometry, slot, threshold, and Bayer invariants |
 | [`brand/`](brand) | Canonical Kelvin Aperture SVGs (24×24 primary + small cut, 3.6-unit clearspace cards, canonical lockups) |
 | [`icons/`](icons) | Transparent-background Windows tray PNGs (16..256 px, strictly 2 ARGB colors) + multi-size `kelv-tray-white.ico` / `kelv-tray-black.ico` + curated 9-entry `kelv-app.ico` |
-| [`frames/`](frames) | 11 pixel-exact 320×240 frames (`00-splash`..`10-graph` + `11-zen` mockup, no `02-minimal` in `.png`, `.rgb565`, `.1bit`), `00-splash-sequence.png`, `contact-sheet.png`, and `SHA256SUMS` |
+| [`frames/`](frames) | 10 pixel-exact 320×240 frame sets (`00-splash` … `11-zen`, each as `.png`, `.1bit`, `.rgb565`), `00-splash-sequence.png`, `contact-sheet.png`, and `SHA256SUMS` |
 | [`store-assets/`](store-assets) | Store-ready mark and tiles (44..2048 px) |
 | [`generate_assets.ps1`](generate_assets.ps1) | Native Windows generator (WPF Bahnschrift Condensed Bold + .NET) that rebuilds and verifies all `icons/` and `frames/` |
 
@@ -59,10 +59,9 @@ The single source of truth for the visual system of **kelv** on the
    `TEMP_CRITICAL_3DIGIT = 68`,
    `STALE_TEMP_3DIGIT = 72`) and shifted Stale half centers 4 px outward
    (76 / 244) so `100°C` clears the 16 px central spine cleanly.
-6. **Per-component thermal thresholds:** Replaced the single 80/95 °C
-   assumption with configurable per-sensor defaults (CPU 75/85 °C,
-   GPU 78/86 °C), named the offending sensor in `04-critical`, and kept
-   RAM excluded from thermal alarms.
+6. **Unified thermal thresholds:** Warning at 80 °C and critical at 95 °C
+   for both CPU and GPU, with the offending sensor named in `04-critical`;
+   RAM stays excluded from thermal alarms.
 7. **Added missing Splash, No Signal (partial & full), and Graph golden
    frames:**
    - `00-splash` + `00-splash-sequence.png`: vertically centered lockup

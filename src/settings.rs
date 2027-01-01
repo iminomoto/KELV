@@ -6,10 +6,9 @@
 //! the stream loop), not a setting. Missing values fall back to defaults.
 
 use std::ptr;
-use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteKeyW, RegGetValueW, RegOpenKeyExW, RegSetValueExW,
-    HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_DWORD, RRF_RT_REG_DWORD,
+    RegCloseKey, RegCreateKeyExW, RegDeleteKeyW, RegDeleteTreeW, RegGetValueW, RegOpenKeyExW,
+    RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_DWORD, RRF_RT_REG_DWORD,
 };
 
 pub const SETTINGS_KEY: &str = r"Software\KELV";
@@ -43,7 +42,7 @@ fn read_bool(key: HKEY, name: &str) -> bool {
     status == 0 && value != 0
 }
 
-fn load_from(subkey: &str) -> Settings {
+pub(crate) fn load_from(subkey: &str) -> Settings {
     let mut settings = Settings::default();
     let mut key: HKEY = ptr::null_mut();
     if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, wide(subkey).as_ptr(), 0, KEY_READ, &mut key) }
@@ -57,7 +56,7 @@ fn load_from(subkey: &str) -> Settings {
     settings
 }
 
-fn save_to(subkey: &str, settings: &Settings) -> bool {
+pub(crate) fn save_to(subkey: &str, settings: &Settings) -> bool {
     let mut key: HKEY = ptr::null_mut();
     if unsafe {
         RegCreateKeyExW(
@@ -96,11 +95,15 @@ fn save_to(subkey: &str, settings: &Settings) -> bool {
     ok
 }
 
-fn remove_from(subkey: &str) {
+pub(crate) fn remove_from(subkey: &str) {
+    // RegDeleteTreeW removes all values and descendant keys; RegDeleteKeyW
+    // then removes the now-empty key itself. RegDeleteKeyW alone fails with
+    // ERROR_ACCESS_DENIED when the key still has subkeys. Best effort: a
+    // missing key is already the desired state.
     unsafe {
-        if RegDeleteKeyW(HKEY_CURRENT_USER, wide(subkey).as_ptr()) != 0 && GetLastError() != 2 {
-            // Best effort: a missing key is already the desired state.
-        }
+        let path = wide(subkey);
+        RegDeleteTreeW(HKEY_CURRENT_USER, path.as_ptr());
+        RegDeleteKeyW(HKEY_CURRENT_USER, path.as_ptr());
     }
 }
 
@@ -120,33 +123,120 @@ pub fn remove() {
     remove_from(SETTINGS_KEY);
 }
 
+/// RAII guard for a unique, test-only registry key. Kept outside
+/// `Software\KELV` so tests never create, modify, or delete anything in the
+/// production settings key. The subkey is removed on drop, including unwind.
+#[cfg(test)]
+pub(crate) struct TestKey {
+    subkey: String,
+}
+
+#[cfg(test)]
+impl TestKey {
+    pub(crate) fn new(label: &str) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let subkey = format!(
+            r"Software\KELV-test-{}-{}-{}",
+            std::process::id(),
+            label,
+            id
+        );
+        // Remove any stale leftover before the test starts using this key.
+        remove_from(&subkey);
+        Self { subkey }
+    }
+
+    pub(crate) fn path(&self) -> &str {
+        &self.subkey
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestKey {
+    fn drop(&mut self) {
+        remove_from(&self.subkey);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const TEST_KEY: &str = r"Software\KELV\test-settings";
-
     #[test]
     fn load_defaults_when_key_missing() {
-        remove_from(TEST_KEY);
-        assert_eq!(load_from(TEST_KEY), Settings::default());
+        let key = TestKey::new("load-defaults");
+        remove_from(key.path());
+        assert_eq!(load_from(key.path()), Settings::default());
     }
 
     #[test]
     fn save_and_load_round_trip() {
+        let key = TestKey::new("save-load-round-trip");
         let wanted = Settings {
             zen: true,
             graph: true,
         };
-        assert!(save_to(TEST_KEY, &wanted));
-        assert_eq!(load_from(TEST_KEY), wanted);
+        assert!(save_to(key.path(), &wanted));
+        assert_eq!(load_from(key.path()), wanted);
         let other = Settings {
             zen: false,
             graph: true,
         };
-        assert!(save_to(TEST_KEY, &other));
-        assert_eq!(load_from(TEST_KEY), other);
-        remove_from(TEST_KEY);
-        assert_eq!(load_from(TEST_KEY), Settings::default());
+        assert!(save_to(key.path(), &other));
+        assert_eq!(load_from(key.path()), other);
+        remove_from(key.path());
+        assert_eq!(load_from(key.path()), Settings::default());
+    }
+
+    #[test]
+    fn remove_from_deletes_key_with_child_subkeys() {
+        let key = TestKey::new("remove-tree");
+        let child = format!(r"{}\Child", key.path());
+        let grandchild = format!(r"{}\Child\Grandchild", key.path());
+        assert!(save_to(key.path(), &Settings { zen: true, graph: false }));
+        assert!(save_to(&child, &Settings { zen: false, graph: true }));
+        assert!(save_to(&grandchild, &Settings { zen: true, graph: true }));
+        assert!(load_from(&grandchild).graph);
+
+        // RegDeleteKeyW alone fails with ERROR_ACCESS_DENIED while subkeys
+        // exist; remove_from must delete the whole tree.
+        remove_from(key.path());
+        assert_eq!(load_from(key.path()), Settings::default());
+        assert_eq!(load_from(&child), Settings::default());
+        assert_eq!(load_from(&grandchild), Settings::default());
+        assert!(!key_exists(key.path()), "parent key still exists");
+        assert!(!key_exists(&child), "child key still exists");
+    }
+
+    fn key_exists(subkey: &str) -> bool {
+        let mut key: HKEY = ptr::null_mut();
+        let status = unsafe {
+            RegOpenKeyExW(HKEY_CURRENT_USER, wide(subkey).as_ptr(), 0, KEY_READ, &mut key)
+        };
+        if status == 0 {
+            unsafe { RegCloseKey(key) };
+            true
+        } else {
+            false
+        }
+    }
+
+    #[test]
+    fn test_key_guard_removes_subkey_on_drop() {
+        let path = {
+            let key = TestKey::new("guard-drop");
+            assert!(save_to(
+                key.path(),
+                &Settings {
+                    zen: true,
+                    graph: true,
+                }
+            ));
+            key.path().to_owned()
+        };
+        assert_eq!(load_from(&path), Settings::default());
     }
 }

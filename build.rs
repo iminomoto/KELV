@@ -48,15 +48,15 @@ fn main() {
     let icon_groups: [(u32, Vec<IconImage>); 3] = [
         (
             APP_ICON_GROUP,
-            parse_ico(&fs::read("assets/app.ico").expect("read assets/app.ico")),
+            load_ico("assets/app.ico"),
         ),
         (
             TRAY_DARK_ICON_GROUP,
-            parse_ico(&fs::read("assets/tray-dark.ico").expect("read assets/tray-dark.ico")),
+            load_ico("assets/tray-dark.ico"),
         ),
         (
             TRAY_LIGHT_ICON_GROUP,
-            parse_ico(&fs::read("assets/tray-light.ico").expect("read assets/tray-light.ico")),
+            load_ico("assets/tray-light.ico"),
         ),
     ];
 
@@ -99,26 +99,74 @@ fn main() {
     println!("cargo:rustc-link-arg={}", path.display());
 }
 
-fn parse_ico(bytes: &[u8]) -> Vec<IconImage> {
-    assert!(bytes.len() >= 6, "ICO file too short");
-    assert_eq!(u16::from_le_bytes([bytes[2], bytes[3]]), 1, "not an ICO");
+fn load_ico(path: &str) -> Vec<IconImage> {
+    let bytes = fs::read(path).unwrap_or_else(|error| panic!("cannot read icon asset {path}: {error}"));
+    parse_ico(&bytes).unwrap_or_else(|error| panic!("invalid icon asset {path}: {error}"))
+}
+
+fn parse_ico(bytes: &[u8]) -> Result<Vec<IconImage>, String> {
+    if bytes.len() < 6 {
+        return Err(format!(
+            "ICO header is truncated ({} bytes, need at least 6)",
+            bytes.len()
+        ));
+    }
+    let reserved = u16::from_le_bytes([bytes[0], bytes[1]]);
+    if reserved != 0 {
+        return Err(format!("ICO reserved field is {reserved}, expected 0"));
+    }
+    let kind = u16::from_le_bytes([bytes[2], bytes[3]]);
+    if kind != 1 {
+        return Err(format!("not an ICO file (type {kind}, expected 1)"));
+    }
     let count = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
+    if count == 0 {
+        return Err("ICO directory contains no images".to_owned());
+    }
+    let directory_end = 6usize
+        .checked_add(count.checked_mul(16).ok_or("ICO image count overflows")?)
+        .ok_or("ICO directory size overflows")?;
+    if bytes.len() < directory_end {
+        return Err(format!(
+            "ICO directory for {count} images needs {directory_end} bytes, file has {}",
+            bytes.len()
+        ));
+    }
     let mut images = Vec::with_capacity(count);
     for index in 0..count {
         let offset = 6 + index * 16;
-        let size = u32::from_le_bytes(bytes[offset + 8..offset + 12].try_into().unwrap()) as usize;
-        let image_offset =
-            u32::from_le_bytes(bytes[offset + 12..offset + 16].try_into().unwrap()) as usize;
+        let size = u32::from_le_bytes(
+            bytes[offset + 8..offset + 12]
+                .try_into()
+                .map_err(|_| format!("image {index}: truncated size field"))?,
+        ) as usize;
+        let image_offset = u32::from_le_bytes(
+            bytes[offset + 12..offset + 16]
+                .try_into()
+                .map_err(|_| format!("image {index}: truncated offset field"))?,
+        ) as usize;
+        let image_end = image_offset.checked_add(size).ok_or_else(|| {
+            format!("image {index}: offset {image_offset} + size {size} overflows")
+        })?;
+        if size == 0 {
+            return Err(format!("image {index}: zero-length image data"));
+        }
+        if image_end > bytes.len() {
+            return Err(format!(
+                "image {index}: data range {image_offset}..{image_end} exceeds file size {}",
+                bytes.len()
+            ));
+        }
         images.push(IconImage {
             width: bytes[offset],
             height: bytes[offset + 1],
             color_count: bytes[offset + 2],
-            planes: u16::from_le_bytes(bytes[offset + 4..offset + 6].try_into().unwrap()),
-            bit_count: u16::from_le_bytes(bytes[offset + 6..offset + 8].try_into().unwrap()),
-            data: bytes[image_offset..image_offset + size].to_vec(),
+            planes: u16::from_le_bytes([bytes[offset + 4], bytes[offset + 5]]),
+            bit_count: u16::from_le_bytes([bytes[offset + 6], bytes[offset + 7]]),
+            data: bytes[image_offset..image_end].to_vec(),
         });
     }
-    images
+    Ok(images)
 }
 
 fn build_group_icon(images: &[IconImage], first_icon_id: u32) -> Vec<u8> {
@@ -156,6 +204,31 @@ fn version_node(
     value_type: u16,
     children: &[Vec<u8>],
 ) -> Vec<u8> {
+    // VS_VERSIONINFO stores text (type 1) lengths in UTF-16 words and binary
+    // values (type 0) in bytes. Validate the declared length so a malformed
+    // node fails the build with a clear message instead of emitting a
+    // truncated resource.
+    let expected_len = if value_type == 1 {
+        value.len() / 2
+    } else {
+        value.len()
+    };
+    if value_type == 1 && !value.len().is_multiple_of(2) {
+        panic!(
+            "version node {key:?}: text value has odd byte length {}",
+            value.len()
+        );
+    }
+    if usize::from(value_length) != expected_len {
+        panic!(
+            "version node {key:?}: declared length {value_length} does not match {} value bytes {} (expected {expected_len})",
+            if value_type == 1 { "text" } else { "binary" },
+            value.len()
+        );
+    }
+    if key.encode_utf16().count() + 1 > usize::from(u16::MAX) {
+        panic!("version node key {key:?} is too long");
+    }
     let mut out = Vec::new();
     out.extend_from_slice(&0u16.to_le_bytes());
     out.extend_from_slice(&value_length.to_le_bytes());
@@ -168,7 +241,12 @@ fn version_node(
     for child in children {
         out.extend_from_slice(child);
     }
-    let length = out.len() as u16;
+    let length = u16::try_from(out.len()).unwrap_or_else(|_| {
+        panic!(
+            "version node {key:?}: {} bytes exceeds the 65535-byte VS_VERSIONINFO limit",
+            out.len()
+        )
+    });
     out[0..2].copy_from_slice(&length.to_le_bytes());
     out
 }
@@ -176,7 +254,8 @@ fn version_node(
 fn version_string(key: &str, value: &str) -> Vec<u8> {
     let mut bytes = utf16(value);
     bytes.extend_from_slice(&[0, 0]);
-    let length = (value.encode_utf16().count() + 1) as u16;
+    let length = u16::try_from(value.encode_utf16().count() + 1)
+        .unwrap_or_else(|_| panic!("version string {key:?} is too long"));
     version_node(key, &bytes, length, 1, &[])
 }
 
@@ -228,8 +307,7 @@ fn build_version_info(version: &str) -> Vec<u8> {
     let table = version_node("040904B0", &[], 0, 1, &string_children);
     let string_info = version_node("StringFileInfo", &[], 0, 1, &[table]);
 
-    let mut translation = 0x0409_04B0u32.to_le_bytes().to_vec();
-    translation.truncate(4);
+    let translation = 0x0409_04B0u32.to_le_bytes();
     let var = version_node("Translation", &translation, 4, 0, &[]);
     let var_info = version_node("VarFileInfo", &[], 0, 1, &[var]);
 

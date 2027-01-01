@@ -10,7 +10,7 @@ streams CPU and GPU temperatures onto the panel in crisp **1-bit** — every
 frame is exactly black or white, so what you see is exactly what the panel
 shows.
 
-> **v0.7.0 · Windows x64 · Rust (GNU toolchain) · MIT**
+> **v0.8.1 · Windows x64 · Rust (GNU toolchain) · MIT**
 
 ---
 
@@ -33,14 +33,13 @@ The design system is a single, pixel-exact visual language — **Split + Polish 
 16 px minimum for every label:
 
 - **Main** — CPU and GPU temperatures and load %, split halves, tabular digits that never shift.
-- **Warning / Critical** — the offending sensor is named, with per-sensor thresholds (CPU 75/85 °C, GPU 78/86 °C).
+- **Warning / Critical** — the offending sensor is named, with unified thresholds (warning at 80 °C, critical at 95 °C for CPU and GPU).
 - **No-signal (partial / full)** — healthy sensors stay visible; a calm frame explains what's missing.
 - **Graph** — CPU vs GPU history with distinct endpoint markers (tray-switchable).
 - **Zen** — KELV-rendered, not firmware: a letter-spaced "ZEN MODE" header and a single CPU temperature.
-- **Splash** — the Kelvin Aperture mark and a progress bar that fills over 2400 ms.
+- **Splash** — the Kelvin Aperture mark and a progress bar that fills over 2400 ms, then holds full for the final 300 ms of the 2700 ms boot hold.
 
-All 11 reference frames live in [`kelv-design/frames/`](kelv-design/frames/) —
-`.png`, `.rgb565` and `.1bit` — generated and verified by one script.
+All reference frames live in [`kelv-design/frames/`](kelv-design/frames/): 10 frame sets (`00-splash` through `11-zen`, each in `.png`, `.rgb565` and `.1bit`), plus `00-splash-sequence.png` and `contact-sheet.png` — generated and verified by one script.
 
 ## 🌡️ Sensor coverage
 
@@ -87,8 +86,8 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\package-release.ps1
 
 | Command | What it does |
 |---|---|
-| `kelv` | Install/update to `%LOCALAPPDATA%\KELV\app` and start (silently installs PawnIO if missing on a supported CPU) |
-| `kelv --install` | Install/update explicitly |
+| `kelv` | Install/update to `%LOCALAPPDATA%\KELV\app`, install PawnIO during deploy if missing on a supported CPU, and start |
+| `kelv --install` | Install/update explicitly (installs PawnIO during deploy if missing) |
 | `kelv --uninstall` | Remove the KELV boot task and installed copy |
 | `kelv --tray-no-usb` | Start tray/render loop without opening USB |
 | `kelv --self-test` | Read-only protocol, renderer, and sensor checks — never opens USB or installs drivers |
@@ -96,6 +95,11 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\package-release.ps1
 | `kelv --dump-frame out.bmp` | Render the reference dashboard to a BMP |
 | `kelv --dump-splash out.bmp [0..8]` | Render the boot splash (default step 5/8) |
 | `kelv --version` | Print version |
+
+An installed tray start retries the verified PawnIO install once if the driver
+is still missing (the release build runs elevated). The CPU module loaded from
+disk is verified against its pinned SHA-256 every time; KELV does not load a
+user-supplied replacement.
 
 Environment: `KELV_NODEPLOY=1` runs from this exe without installing first ·
 `KELV_NO_CPU=1` never opens/installs PawnIO. Logs land in

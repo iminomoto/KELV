@@ -1,4 +1,7 @@
 /target/
 /dist/
 /soak/
+/mingit/
+/mingit.zip
+/skills/
 *.pdb

@@ -78,35 +78,45 @@ pub struct Sensors {
     gpu_status: String,
 }
 
+fn load_cpu_provider(
+    cpu_enabled: bool,
+    allow_cpu_install: bool,
+    read_identity: impl FnOnce() -> CpuIdentity,
+) -> (Option<CpuProvider>, String) {
+    if !cpu_enabled {
+        return (None, "CPU provider disabled".to_owned());
+    }
+    let identity = read_identity();
+    match identity.kind() {
+        CpuKind::Amd => match AmdCpu::load(&identity, allow_cpu_install) {
+            Ok(cpu) => loaded_cpu(CpuProvider::Amd(cpu)),
+            Err(error) => (None, format!("CPU unavailable: {error}")),
+        },
+        CpuKind::Intel => match IntelCpu::load(&identity, allow_cpu_install) {
+            Ok(cpu) => loaded_cpu(CpuProvider::Intel(cpu)),
+            Err(error) => (None, format!("CPU unavailable: {error}")),
+        },
+        CpuKind::Unsupported => (
+            None,
+            format!(
+                "CPU unsupported: {} ({} family 0x{:02X}, model 0x{:02X})",
+                identity.name, identity.vendor, identity.family, identity.model
+            ),
+        ),
+    }
+}
+
 impl Sensors {
     pub fn with_options(gpu_enabled: bool, cpu_enabled: bool, allow_cpu_install: bool) -> Self {
-        // Hardware detection phase: CPUID and SetupAPI/registry inventory only.
-        // No PawnIO device is opened and no vendor DLL is loaded yet.
-        let identity = cpu_enabled.then(CpuIdentity::read);
+        // Hardware detection phase: SetupAPI/registry inventory and, only when
+        // the CPU path is enabled, CPUID identity. No PawnIO device is opened
+        // and no vendor DLL is loaded yet.
         let adapters: Option<Vec<AdapterInfo>> = gpu_enabled.then(gpu::detect_adapters);
-
-        // Provider-load phase: only the matching CPU module and at most the
-        // single highest-priority GPU provider can be loaded.
-        let (cpu, cpu_status) = match identity {
-            None => (None, "CPU provider disabled".to_owned()),
-            Some(identity) => match identity.kind() {
-                CpuKind::Amd => match AmdCpu::load(&identity, allow_cpu_install) {
-                    Ok(cpu) => loaded_cpu(CpuProvider::Amd(cpu)),
-                    Err(error) => (None, format!("CPU unavailable: {error}")),
-                },
-                CpuKind::Intel => match IntelCpu::load(&identity, allow_cpu_install) {
-                    Ok(cpu) => loaded_cpu(CpuProvider::Intel(cpu)),
-                    Err(error) => (None, format!("CPU unavailable: {error}")),
-                },
-                CpuKind::Unsupported => (
-                    None,
-                    format!(
-                        "CPU unsupported: {} ({} family 0x{:02X}, model 0x{:02X})",
-                        identity.name, identity.vendor, identity.family, identity.model
-                    ),
-                ),
-            },
-        };
+        // Provider-load phase: CPUID is read lazily only for an enabled CPU
+        // path, and only the matching CPU module plus at most the single
+        // highest-priority GPU provider can be loaded.
+        let (cpu, cpu_status) =
+            load_cpu_provider(cpu_enabled, allow_cpu_install, CpuIdentity::read);
 
         let gpu_init = gpu::load_from_inventory(gpu_enabled, adapters.as_deref().unwrap_or(&[]));
         // NVIDIA GPU load comes from the periodic utilization callback
@@ -127,6 +137,8 @@ impl Sensors {
         }
     }
 
+    /// GPU adapter name for diagnostics/logging (`Snapshot.gpu_name`,
+    /// `--self-test`); the panel renderer does not draw it.
     pub fn gpu_name(&self) -> Option<&str> {
         self.gpu.as_ref().map(GpuProvider::name)
     }
@@ -201,14 +213,39 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires live GPU/CPU telemetry"]
     fn gpu_load_after_two_live_samples() {
+        let _hardware = crate::test_support::hardware_lock();
         let mut sensors = Sensors::with_options(true, true, false);
-        eprintln!("gpu_status={}", sensors.gpu_status());
         let first = sensors.sample();
-        eprintln!("sample1 gpu_load={:?} cpu_load={:?}", first.gpu_load, first.cpu_load);
         std::thread::sleep(std::time::Duration::from_secs(1));
         let second = sensors.sample();
-        eprintln!("sample2 gpu_load={:?} cpu_load={:?}", second.gpu_load, second.cpu_load);
+
+        for (label, sample) in [("first", &first), ("second", &second)] {
+            for (name, value) in [
+                ("cpu_load", sample.cpu_load),
+                ("gpu_load", sample.gpu_load),
+            ] {
+                if let Some(percent) = value {
+                    assert!(
+                        (0.0..=100.0).contains(&percent),
+                        "{label} {name} out of range: {percent}"
+                    );
+                }
+            }
+        }
+        let cpu_load = second.cpu_load.expect("CPU load available after two samples");
+        assert!(
+            (0.0..=100.0).contains(&cpu_load),
+            "CPU load out of range: {cpu_load}"
+        );
+        let gpu_load = second
+            .gpu_load
+            .expect("GPU load available after two samples when a GPU provider is loaded");
+        assert!(
+            (0.0..=100.0).contains(&gpu_load),
+            "GPU load out of range: {gpu_load}"
+        );
     }
 
     #[test]
@@ -223,5 +260,34 @@ mod tests {
         assert!(snapshot.cpu_c.is_none());
         assert!(snapshot.gpu_c.is_none());
         assert!(snapshot.gpu_name.is_none());
+    }
+
+    #[test]
+    fn disabled_cpu_path_does_not_read_cpu_identity() {
+        let mut read = false;
+        let (cpu, status) = load_cpu_provider(false, false, || {
+            read = true;
+            panic!("CPU identity must not be read when the CPU path is disabled");
+        });
+        assert!(!read);
+        assert!(cpu.is_none());
+        assert_eq!(status, "CPU provider disabled");
+    }
+
+    #[test]
+    fn enabled_cpu_path_reads_identity_once() {
+        let mut reads = 0;
+        let (cpu, status) = load_cpu_provider(true, false, || {
+            reads += 1;
+            CpuIdentity {
+                vendor: "TestVendor".to_owned(),
+                name: "Unsupported Test CPU".to_owned(),
+                family: 0,
+                model: 0,
+            }
+        });
+        assert_eq!(reads, 1);
+        assert!(cpu.is_none());
+        assert!(status.starts_with("CPU unsupported:"));
     }
 }

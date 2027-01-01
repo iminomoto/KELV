@@ -1,5 +1,34 @@
 # Release notes
 
+## v0.8.1
+
+### Fix
+
+- **Installs, upgrades, and uninstalls no longer stop unrelated `kelv.exe`
+  copies** (development builds or a copy run from `dist\`), and abort file
+  replacement with an actionable error if the installed copy cannot be
+  monitored or stopped. Uninstall also leaves no recreated `%TEMP%\KELV`
+  folder behind.
+- **CPU driver modules loaded from disk are verified against the pinned
+  SHA-256** of the signed module before use; empty, truncated, or modified
+  copies are rejected and replaced with the bundled verified bytes. KELV
+  does not load user-supplied module overrides.
+- **PawnIO is installed during deploy** on a supported CPU when missing, and
+  the installed tray retries the verified install once at startup if it is
+  still missing. `--self-test` and `--benchmark` remain read-only.
+- **The non-GDI+ fallback renderer** places headers, readings, and RAM text
+  inside their own panes and areas, and the 1 px burn-in shift is applied
+  without cropping the frame when the shift is zero.
+- **Pause, Zen, and Graph modes** keep the splash hold on resume, apply
+  brightness commands in every view, and pace frames consistently.
+- **GPU utilization telemetry** drops stale samples after 5 s and releases
+  its driver callback when the provider shuts down.
+- **Console, logoff, and shutdown close** now finish within Windows' 5 s
+  close timeout, and a cleanup that misses the deadline is logged.
+- **Documentation now matches the app**: warning at 80 °C and critical at
+  95 °C for both CPU and GPU, 10 reference frame sets, and the actual
+  PawnIO install flow.
+
 ## v0.8.0
 
 ### Feature

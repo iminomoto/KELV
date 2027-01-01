@@ -52,8 +52,11 @@ $ErrorActionPreference = 'Stop'
 if (-not $OutDir) {
     $OutDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'soak'
 }
-if ($Hours -le 0) { throw "Hours must be greater than 0." }
+if ($Hours -le 0) { throw "Hours must be greater than 0. Fractional values are allowed (for example -Hours 0.01 = 36 s)." }
 if ($IntervalSeconds -lt 1) { throw "IntervalSeconds must be at least 1." }
+if ($NoLaunch -and $PSBoundParameters.ContainsKey('Exe')) {
+    Write-Warning "-Exe is ignored with -NoLaunch; the script monitors the existing kelv.exe process instead."
+}
 
 if (-not $NoLaunch) {
     $Exe = [System.IO.Path]::GetFullPath($Exe)

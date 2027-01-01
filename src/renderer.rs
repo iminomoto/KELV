@@ -10,6 +10,7 @@
 //! 1 px OLED burn-in shift cycles every 3 minutes.
 
 use crate::frame::Frame;
+use crate::protocol::HEIGHT;
 use crate::sensors::Snapshot;
 use crate::text::{FontKind, TextEngine, TextSlot};
 use std::time::{Duration, Instant};
@@ -93,6 +94,121 @@ fn draw_segment_dither(frame: &mut Frame, x: i32, y: i32, w: i32, h: i32, ink: b
     }
 }
 
+struct FallbackHeadLayout {
+    label_x: i32,
+    load_x: i32,
+    top: i32,
+}
+
+fn fallback_text_layout(
+    load: &str,
+    head_y: i32,
+    pane_x: i32,
+    pad_l: i32,
+    pad_r: i32,
+) -> FallbackHeadLayout {
+    let top = head_y - 12;
+    let label_x = pane_x + pad_l;
+    let load_x = pane_x + 160 - pad_r - Frame::text_width(load, 1);
+    FallbackHeadLayout {
+        label_x,
+        load_x,
+        top,
+    }
+}
+
+struct FallbackTempLayout {
+    digit_x: i32,
+    digit_top: i32,
+    digit_scale: i32,
+    unit: Option<(i32, i32)>,
+    unit_scale: i32,
+}
+
+struct FallbackTempSpec<'a> {
+    text: &'a str,
+    has_unit: bool,
+    size: f32,
+    baseline: i32,
+    area_x: i32,
+    area_w: i32,
+    gap: f32,
+    unit_bottom: bool,
+}
+
+/// Unit bitmap scale derived from the digit scale (roughly one third).
+fn unit_scale_for(digit_scale: i32) -> i32 {
+    ((digit_scale as f32 / 3.0).round() as i32).clamp(1, digit_scale)
+}
+
+/// Geometry for the bitmap-font fallback temperature reading. The scale is
+/// derived from the requested GDI+ font size and reduced only when the
+/// complete reading (digits + gap + unit) would not fit `area_w`. The digits
+/// keep the same baseline as the GDI+ path; a bottom-aligned unit has its
+/// glyph bottom on the digits' bottom row.
+fn fallback_temp_layout(spec: &FallbackTempSpec<'_>) -> FallbackTempLayout {
+    let FallbackTempSpec {
+        text,
+        has_unit,
+        size,
+        baseline,
+        area_x,
+        area_w,
+        gap,
+        unit_bottom,
+    } = *spec;
+    let gap_px = gap.round().max(1.0) as i32;
+    // Three-digit readings use the smaller Temp72 face in the GDI+ path.
+    let effective_size = if text.chars().count() >= 3 {
+        size.min(72.0)
+    } else {
+        size
+    };
+    let mut digit_scale = ((effective_size / 10.0).round() as i32).clamp(1, 12);
+    let mut unit_scale = unit_scale_for(digit_scale);
+    while digit_scale > 1 {
+        let digit_w = Frame::text_width(text, digit_scale);
+        let unit_w = if has_unit {
+            gap_px + Frame::text_width("°C", unit_scale)
+        } else {
+            0
+        };
+        if digit_w + unit_w <= area_w {
+            break;
+        }
+        digit_scale -= 1;
+        unit_scale = unit_scale_for(digit_scale);
+    }
+    let digit_w = Frame::text_width(text, digit_scale);
+    let unit_w = Frame::text_width("°C", unit_scale);
+    let total = if has_unit {
+        digit_w + gap_px + unit_w
+    } else {
+        digit_w
+    };
+    let digit_x = (area_x + (area_w - total) / 2).max(area_x);
+    let digit_h = 7 * digit_scale;
+    // Match the digits' ink bottom (baseline + 2 in the GDI+ metric layout).
+    let digit_top = baseline - digit_h + 2;
+    let unit = has_unit.then(|| {
+        let unit_x = digit_x + digit_w + gap_px;
+        let unit_h = 7 * unit_scale;
+        let unit_top = if unit_bottom {
+            digit_top + digit_h - unit_h
+        } else {
+            digit_top
+        };
+        (unit_x, unit_top)
+    });
+    FallbackTempLayout {
+        digit_x,
+        digit_top,
+        digit_scale,
+        unit,
+        unit_scale,
+    }
+}
+
 struct TextLayer {
     engine: Option<TextEngine>,
     heads: [TextSlot; 2],
@@ -110,8 +226,17 @@ struct TextLayer {
 
 impl TextLayer {
     fn new() -> Self {
+        Self::with_engine(TextEngine::new())
+    }
+
+    #[cfg(test)]
+    fn fallback() -> Self {
+        Self::with_engine(None)
+    }
+
+    fn with_engine(engine: Option<TextEngine>) -> Self {
         Self {
-            engine: TextEngine::new(),
+            engine,
             heads: std::array::from_fn(|_| TextSlot::new()),
             loads: std::array::from_fn(|_| TextSlot::new()),
             temps: std::array::from_fn(|_| TextSlot::new()),
@@ -162,12 +287,13 @@ impl TextLayer {
         head_y: i32,
         ink: bool,
     ) {
+        let pane_x = pane as i32 * 160;
         let Some(engine) = self.engine.as_mut() else {
-            frame.text(pad_l, head_y - 12, label, 1, ink);
-            frame.text(160 - pad_r - 24, head_y - 12, load, 1, ink);
+            let head = fallback_text_layout(load, head_y, pane_x, pad_l, pad_r);
+            frame.text(head.label_x, head.top, label, 1, ink);
+            frame.text(head.load_x, head.top, load, 1, ink);
             return;
         };
-        let pane_x = pane as i32 * 160;
         let top = head_y as f32 - 22.0 * 0.76;
         Self::set_blit(
             &mut self.heads[pane],
@@ -216,7 +342,26 @@ impl TextLayer {
                 Some(v) => v.to_string(),
                 None => "--".to_owned(),
             };
-            frame.centered_text(area_x + area_w / 2, baseline - 40, &text, 3, ink);
+            let layout = fallback_temp_layout(&FallbackTempSpec {
+                text: &text,
+                has_unit: value.is_some(),
+                size,
+                baseline,
+                area_x,
+                area_w,
+                gap,
+                unit_bottom,
+            });
+            frame.text(
+                layout.digit_x,
+                layout.digit_top,
+                &text,
+                layout.digit_scale,
+                ink,
+            );
+            if let Some((unit_x, unit_top)) = layout.unit {
+                frame.text(unit_x, unit_top, "°C", layout.unit_scale, ink);
+            }
             return;
         };
         let (font, unit_font) = match (size, value.map(|v| v.to_string().len())) {
@@ -249,13 +394,12 @@ impl TextLayer {
             hollow,
         );
         if has_unit {
-            // Bottom-aligned: measured ink bottom of the digits is baseline + 30,
-            // and the unit ink is 21 px tall starting ~11 px below its y, so
-            // y = baseline - 2 puts the unit bottom on the digits' bottom.
+            // Top-aligned by default: the unit shares the digits' top.
+            // Bottom-aligned (unit_bottom): measured Bahnschrift unit ink is
+            // 21 px tall starting 3 px below y, and the digits' ink bottom is
+            // baseline + 3, so y = baseline - 20 puts the unit bottom on the
+            // digits' bottom.
             let unit_top = if unit_bottom {
-                // Bahnschrift unit ink is 21 px tall starting 3 px below y, and
-                // the digits' ink bottom is baseline + 3, so baseline - 20
-                // puts the unit bottom on the digits' bottom.
                 baseline as f32 - 20.0
             } else {
                 top
@@ -316,8 +460,23 @@ impl TextLayer {
                 false,
             );
         } else {
-            frame.text(label_x, top as i32, "RAM", 1, fg);
-            frame.text(pct_right_x - 24, top as i32, &format!("{pct}%"), 1, fg);
+            let text = format!("{pct}%");
+            let band_h = HEIGHT as i32 - RAM_Y;
+            // Keep the bitmap label/percentage inside the active RAM band,
+            // vertically centered on the segment bar instead of assuming the
+            // GDI+ 22 px metric height.
+            let text_top = |scale: i32| -> i32 {
+                let height = 7 * scale;
+                (sy + sh / 2 - height / 2).clamp(RAM_Y, RAM_Y + band_h - height)
+            };
+            frame.text(label_x, text_top(1), "RAM", 1, fg);
+            frame.text(
+                pct_right_x - Frame::text_width(&text, 1),
+                text_top(1),
+                &text,
+                1,
+                fg,
+            );
         }
 
         let filled = ((pct as f32 / 100.0 * SEG_COUNT as f32).round() as usize).min(SEG_COUNT);
@@ -528,10 +687,22 @@ pub struct Dashboard {
 
 impl Dashboard {
     pub fn new() -> Self {
+        Self::with_text(TextLayer::new())
+    }
+
+    /// Full dashboard whose text layer forces the bitmap-font fallback used
+    /// when GDI+ is unavailable, so every state can be rendered in tests on
+    /// any host.
+    #[cfg(test)]
+    pub fn fallback() -> Self {
+        Self::with_text(TextLayer::fallback())
+    }
+
+    fn with_text(text: TextLayer) -> Self {
         let now = Instant::now();
         Self {
             frame: Frame::new(),
-            text: TextLayer::new(),
+            text,
             started: now,
             next_render: None,
             last_push: now,
@@ -805,9 +976,18 @@ pub struct ZenView {
 
 impl ZenView {
     pub fn new() -> Self {
+        Self::with_text(TextLayer::new())
+    }
+
+    #[cfg(test)]
+    fn fallback() -> Self {
+        Self::with_text(TextLayer::fallback())
+    }
+
+    fn with_text(text: TextLayer) -> Self {
         Self {
             frame: Frame::new(),
-            text: TextLayer::new(),
+            text,
             started: Instant::now(),
             next_render: None,
             cpu_text: Tween::new(),
@@ -950,9 +1130,18 @@ pub struct GraphView {
 
 impl GraphView {
     pub fn new() -> Self {
+        Self::with_text(TextLayer::new())
+    }
+
+    #[cfg(test)]
+    fn fallback() -> Self {
+        Self::with_text(TextLayer::fallback())
+    }
+
+    fn with_text(text: TextLayer) -> Self {
         Self {
             frame: Frame::new(),
-            text: TextLayer::new(),
+            text,
             started: Instant::now(),
             next_render: None,
             history: std::collections::VecDeque::new(),
@@ -1029,22 +1218,23 @@ impl GraphView {
         // Chip labels centred in the chips (16 px Tag, ink ~10 px tall).
         let cpu_label = last_cpu.map(|v| format!("CPU {v}\u{00B0}")).unwrap_or_else(|| "CPU --\u{00B0}".to_owned());
         let gpu_label = last_gpu.map(|v| format!("GPU {v}\u{00B0}")).unwrap_or_else(|| "GPU --\u{00B0}".to_owned());
-        // Centre the labels by measuring with the first slot, then blit both.
-        let (cpu_x, gpu_x) = if let Some(engine) = self.text.engine.as_mut() {
+        // Centre the labels: measured with GDI+ when available, otherwise with
+        // the bitmap-font advance so the fallback keeps the same alignment.
+        let (cpu_x, gpu_x, x60) = if let Some(engine) = self.text.engine.as_mut() {
             let w0 = self.text.graph_texts[0].width(engine, FontKind::Tag, &cpu_label);
             let w1 = self.text.graph_texts[1].width(engine, FontKind::Tag, &gpu_label);
-            (47.5 - w0 / 2.0, 133.5 - w1 / 2.0)
+            let w60 = self.text.graph_texts[2].width(engine, FontKind::Tag, "-60S");
+            (47.5 - w0 / 2.0, 133.5 - w1 / 2.0, 304.0 - w60)
         } else {
-            (47.5, 133.5)
+            (
+                47.5 - Frame::text_width(&cpu_label, 1) as f32 / 2.0,
+                133.5 - Frame::text_width(&gpu_label, 1) as f32 / 2.0,
+                304.0 - Frame::text_width("-60S", 1) as f32,
+            )
         };
         self.graph_text(0, &cpu_label, cpu_x, 16.0, false);
         self.graph_text(1, &gpu_label, gpu_x, 16.0, true);
         // "-60S" right-aligned at the top right.
-        let x60 = if let Some(engine) = self.text.engine.as_mut() {
-            304.0 - self.text.graph_texts[2].width(engine, FontKind::Tag, "-60S")
-        } else {
-            304.0
-        };
         self.graph_text(2, "-60S", x60, 16.0, false);
 
         // Gridlines at 40, 60, 80 C (80 dashed, dash 10 / gap 6, 2 px).
@@ -1059,38 +1249,31 @@ impl GraphView {
             }
         }
         // Axis labels, right-aligned at x 40, ink ~10 px tall.
-        let x40 = if let Some(engine) = self.text.engine.as_mut() {
-            40.0 - self.text.graph_texts[3].width(engine, FontKind::Tag, "40")
-        } else {
-            40.0
-        };
+        let (x40, x60_l, x80_l, thr_x, now_x) =
+            if let Some(engine) = self.text.engine.as_mut() {
+                (
+                    40.0 - self.text.graph_texts[3].width(engine, FontKind::Tag, "40"),
+                    40.0 - self.text.graph_texts[4].width(engine, FontKind::Tag, "60"),
+                    40.0 - self.text.graph_texts[5].width(engine, FontKind::Tag, "80"),
+                    303.0 - self.text.graph_texts[6].width(engine, FontKind::Tag, "THR 80\u{00B0}"),
+                    303.0 - self.text.graph_texts[7].width(engine, FontKind::Tag, "NOW"),
+                )
+            } else {
+                (
+                    40.0 - Frame::text_width("40", 1) as f32,
+                    40.0 - Frame::text_width("60", 1) as f32,
+                    40.0 - Frame::text_width("80", 1) as f32,
+                    303.0 - Frame::text_width("THR 80\u{00B0}", 1) as f32,
+                    303.0 - Frame::text_width("NOW", 1) as f32,
+                )
+            };
         self.graph_text(3, "40", x40, y40 as f32 - 5.0, false);
-        let x60_l = if let Some(engine) = self.text.engine.as_mut() {
-            40.0 - self.text.graph_texts[4].width(engine, FontKind::Tag, "60")
-        } else {
-            40.0
-        };
         self.graph_text(4, "60", x60_l, y60 as f32 - 5.0, false);
-        let x80_l = if let Some(engine) = self.text.engine.as_mut() {
-            40.0 - self.text.graph_texts[5].width(engine, FontKind::Tag, "80")
-        } else {
-            40.0
-        };
         self.graph_text(5, "80", x80_l, y80 as f32 - 5.0, false);
         // "THR 80°" right-aligned above the 80 line, bottom at y80 - 6.
-        let thr_x = if let Some(engine) = self.text.engine.as_mut() {
-            303.0 - self.text.graph_texts[6].width(engine, FontKind::Tag, "THR 80\u{00B0}")
-        } else {
-            303.0
-        };
         self.graph_text(6, "THR 80\u{00B0}", thr_x, y80 as f32 - 16.0, false);
         // Bottom axis labels (top-anchored at y 214).
         self.graph_text(7, "60S AGO", 48.0, 214.0, false);
-        let now_x = if let Some(engine) = self.text.engine.as_mut() {
-            303.0 - self.text.graph_texts[7].width(engine, FontKind::Tag, "NOW")
-        } else {
-            303.0
-        };
         // Reuse slot 7 for "NOW" after "60S AGO" was drawn with it; use a
         // separate pass via the fallback path would clash, so draw "NOW"
         // with the same slot after the other label is already on the frame.
@@ -1299,7 +1482,9 @@ mod tests {
     fn ram_text_centered_on_segment_bar() {
         let mut dashboard = Dashboard::new();
         if dashboard.text.engine.is_none() {
-            return; // fallback bitmap font is only 7 px tall
+            // GDI+ is unavailable on this host; the fallback dashboard has its
+            // own centering test below.
+            return;
         }
         dashboard.push(&snapshot(Some(53.0), Some(44.0), 38.0), true);
         dashboard.invalidate();
@@ -1319,6 +1504,202 @@ mod tests {
         assert!(min_y >= 205 && max_y <= 227, "text rows {min_y}..{max_y} not within bar 205..227");
         let center = (min_y + max_y) / 2;
         assert!((center - 216).abs() <= 1, "text center {center} != bar center 216");
+    }
+
+    fn dark_bounds(
+        frame: &Frame,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+    ) -> Option<(i32, i32, i32, i32)> {
+        let mut min_x = i32::MAX;
+        let mut min_y = i32::MAX;
+        let mut max_x = -1;
+        let mut max_y = -1;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                if frame.bytes()[(y as usize * 320 + x as usize) * 2] == 0 {
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        (max_x >= min_x).then_some((min_x, min_y, max_x, max_y))
+    }
+
+    fn pixel(frame: &Frame, x: usize, y: usize) -> u8 {
+        frame.bytes()[(y * 320 + x) * 2]
+    }
+
+    #[test]
+    fn fallback_dashboard_ram_text_centers_on_segment_bar() {
+        for pct in [38.0, 63.0, 95.0] {
+            let mut dashboard = Dashboard::fallback();
+            assert!(dashboard.text.engine.is_none());
+            dashboard.push(&snapshot(Some(53.0), Some(44.0), pct), true);
+            dashboard.invalidate();
+            dashboard.render();
+            // RAM band is black with white ink, so non-zero bounds are glyphs.
+            let bounds = ink_bounds(&dashboard.frame, 0, RAM_Y, 144, 240)
+                .expect("fallback RAM text missing");
+            // The fallback glyph is 7 px tall and must center on the segment
+            // bar (y 205..227, center 216) rather than hang below it.
+            assert!(bounds.1 >= 205, "RAM text above the segment bar: {}", bounds.1);
+            assert!(bounds.3 <= 227, "RAM text below the segment bar: {}", bounds.3);
+            let center = (bounds.1 + bounds.3) / 2;
+            assert!(
+                (center - 216).abs() <= 1,
+                "fallback RAM center {center} != 216 for {pct}%"
+            );
+            let label = ink_bounds(&dashboard.frame, 0, RAM_Y, 100, 240)
+                .expect("fallback RAM label missing");
+            let value = ink_bounds(&dashboard.frame, 100, RAM_Y, 144, 240)
+                .expect("fallback RAM percentage missing");
+            assert_eq!(label.0, 12, "label must start at the pad");
+            assert!(value.2 < 144, "percentage crossed the segment bar");
+            assert!(dashboard.frame.is_strict_1bit());
+        }
+    }
+
+    #[test]
+    fn fallback_dashboard_renders_every_state_strict_1bit() {
+        let mut dashboard = Dashboard::fallback();
+        assert!(dashboard.text.engine.is_none());
+
+        // Main with live values: white CPU half with black ink, black GPU half
+        // with white ink, all text in its own half.
+        dashboard.push(&snapshot(Some(53.0), Some(44.0), 38.0), true);
+        dashboard.invalidate();
+        dashboard.render();
+        assert!(dashboard.frame.is_strict_1bit());
+        assert_eq!(pixel(&dashboard.frame, 100, 60), 0xFF, "CPU half is white");
+        assert_eq!(pixel(&dashboard.frame, 260, 60), 0x00, "GPU half is black");
+        let cpu = dark_bounds(&dashboard.frame, 12, 40, 160, 192).expect("CPU temp missing");
+        let gpu = ink_bounds(&dashboard.frame, 160, 40, 320, 192).expect("GPU temp missing");
+        assert!(cpu.0 >= 12 && cpu.2 < 160, "CPU temp {cpu:?} left its pane");
+        assert!(gpu.0 >= 160 && gpu.2 <= 320 - 12, "GPU temp {gpu:?} left its pane");
+        assert!(cpu.1 >= 40 && cpu.3 <= 192, "CPU temp {cpu:?} left its area");
+        let cpu_head = dark_bounds(&dashboard.frame, 0, 0, 160, 40).expect("CPU header missing");
+        let gpu_head = ink_bounds(&dashboard.frame, 160, 0, 320, 40).expect("GPU header missing");
+        assert!(cpu_head.2 < 160, "CPU header leaked into the GPU pane");
+        assert!(gpu_head.0 >= 160 && gpu_head.2 <= 320 - 12);
+        assert_eq!(cpu_head.1, 20);
+        assert_eq!(gpu_head.1, 20);
+
+        // Missing sensors still draw placeholders in both halves.
+        dashboard.push(&snapshot(None, None, 0.0), true);
+        dashboard.invalidate();
+        dashboard.render();
+        assert!(dashboard.frame.is_strict_1bit());
+        assert!(dark_bounds(&dashboard.frame, 12, 40, 160, 192).is_some());
+        assert!(ink_bounds(&dashboard.frame, 160, 40, 320, 192).is_some());
+
+        // Warning: the hot CPU half flips to black and gets the checker frame
+        // and tag; the healthy GPU half keeps its normal black background.
+        dashboard.push(&snapshot(Some(82.0), Some(44.0), 38.0), true);
+        dashboard.invalidate();
+        dashboard.render();
+        assert!(dashboard.frame.is_strict_1bit());
+        assert_eq!(pixel(&dashboard.frame, 100, 60), 0x00, "hot CPU half flips");
+        assert_eq!(pixel(&dashboard.frame, 0, 0), 0x00, "checker starts black");
+        assert_eq!(pixel(&dashboard.frame, 5, 0), 0xFF, "checker block parity");
+        let tag = ink_bounds(&dashboard.frame, 0, 157, 160, 192).expect("warning tag missing");
+        assert!(tag.2 < 160, "warning tag leaked into the GPU pane");
+        assert!(
+            ink_bounds(&dashboard.frame, 160, 157, 320, 192).is_none(),
+            "healthy GPU pane must not get a tag"
+        );
+
+        // Critical: flipped halves, inverted inset RAM band, blinking banner
+        // and the 8 px checker frame around the whole panel.
+        dashboard.push(&snapshot(Some(101.0), Some(90.0), 95.0), true);
+        dashboard.invalidate();
+        dashboard.render();
+        assert!(dashboard.frame.is_strict_1bit());
+        assert_eq!(pixel(&dashboard.frame, 0, 0), 0x00, "checker starts black");
+        assert_eq!(pixel(&dashboard.frame, 4, 239), 0x00, "checker bottom parity");
+        assert_eq!(pixel(&dashboard.frame, 0, 239), 0xFF, "checker bottom parity and inset RAM band");
+        assert_eq!(pixel(&dashboard.frame, 100, 60), 0x00, "CPU half flipped black");
+        assert_eq!(pixel(&dashboard.frame, 260, 60), 0xFF, "GPU half flipped white");
+        let banner_black = (8..26).any(|y| (20..300).any(|x| pixel(&dashboard.frame, x, y) == 0));
+        assert!(banner_black);
+        // Banner background blinks between black and white on a 500 ms cadence.
+        dashboard.started = Instant::now() - Duration::from_millis(700);
+        dashboard.invalidate();
+        dashboard.render();
+        assert_eq!(pixel(&dashboard.frame, 20, 10), 0xFF, "blink phase whites the banner");
+        assert!(dashboard.frame.is_strict_1bit());
+
+        // Stale: the spine band appears and the RAM segments turn dithered.
+        dashboard.push(&snapshot(Some(53.0), Some(44.0), 38.0), true);
+        dashboard.last_push = Instant::now() - Duration::from_secs(6);
+        dashboard.invalidate();
+        dashboard.render();
+        assert!(dashboard.frame.is_strict_1bit());
+        assert_eq!(pixel(&dashboard.frame, 160, 50), 0xFF, "stale spine must be drawn");
+        assert_eq!(pixel(&dashboard.frame, 148, 50), 0x00, "spine border");
+        let ram = ink_bounds(&dashboard.frame, 0, RAM_Y, 144, 240).expect("stale RAM text");
+        assert!(ram.1 >= 205 && ram.3 <= 227);
+    }
+
+    #[test]
+    fn fallback_zen_and_graph_views_render() {
+        let mut zen = ZenView::fallback();
+        assert!(zen.text.engine.is_none());
+        zen.push(&snapshot(Some(55.0), Some(44.0), 38.0), true);
+        zen.render();
+        assert!(zen.frame.is_strict_1bit());
+        // Black panel, white ink: header centered, divider at y 80, reading below.
+        let header = ink_bounds(&zen.frame, 0, 40, 320, 70).expect("zen header missing");
+        assert!(header.1 >= 40 && header.3 < 70);
+        let header_center = (header.0 + header.2) / 2;
+        assert!((150..=170).contains(&header_center), "header center {header_center}");
+        assert!((48..272).all(|x| pixel(&zen.frame, x, 80) != 0));
+        assert!((0..48).all(|x| pixel(&zen.frame, x, 80) == 0));
+        assert!((272..320).all(|x| pixel(&zen.frame, x, 80) == 0));
+        let temp = ink_bounds(&zen.frame, 0, 81, 320, 200).expect("zen temp missing");
+        assert!(temp.1 > 80 && temp.3 <= 200);
+        let temp_center = (temp.0 + temp.2) / 2;
+        // Bitmap glyph advances differ slightly from ink extents, so require
+        // both to sit visually centered rather than pixel-identical (the GDI+
+        // path is pinned to within 1 px by `zen_render_centers_temp_on_mockup`).
+        assert!((header_center - 160).abs() <= 2, "header center {header_center}");
+        assert!((temp_center - 160).abs() <= 8, "temp center {temp_center}");
+        assert!(
+            (header_center - temp_center).abs() <= 8,
+            "header center {header_center} != temp center {temp_center}"
+        );
+
+        let mut graph = GraphView::fallback();
+        assert!(graph.text.engine.is_none());
+        for i in 0..12 {
+            graph.push(
+                &snapshot(
+                    Some(48.0 + (i % 3) as f32 * 6.0),
+                    Some(44.0 + (i % 4) as f32 * 4.0),
+                    38.0,
+                ),
+                true,
+            );
+        }
+        graph.render();
+        assert!(graph.frame.is_strict_1bit());
+        assert_eq!(pixel(&graph.frame, 0, 0), 0xFF, "graph panel must be white");
+        assert_eq!(pixel(&graph.frame, 8, 8), 0x00, "CPU chip outline");
+        assert_eq!(pixel(&graph.frame, 95, 30), 0x00, "GPU chip fill");
+        assert!(
+            (48..204).any(|y| (48..304).any(|x| pixel(&graph.frame, x, y) == 0)),
+            "fallback graph traces missing"
+        );
+        // Legend text is drawn inside the chips (black on white CPU chip,
+        // white on black GPU chip).
+        assert!((10..85).any(|x| (10..34).any(|y| pixel(&graph.frame, x, y) == 0)));
+        assert!((96..171).any(|x| (10..34).any(|y| pixel(&graph.frame, x, y) == 0xFF)));
+        // Axis labels sit to the left of the plot and right of the y axis.
+        assert!((0..40).any(|x| (85..100).any(|y| pixel(&graph.frame, x, y) == 0)));
     }
 
     #[test]
@@ -1396,6 +1777,100 @@ mod tests {
             (57..200).any(|y| (0..320).any(|x| bytes[(y * 320 + x) * 2] != 0)),
             "zen placeholder missing"
         );
+    }
+
+    fn ink_bounds(frame: &Frame, x0: i32, y0: i32, x1: i32, y1: i32) -> Option<(i32, i32, i32, i32)> {
+        let mut min_x = i32::MAX;
+        let mut min_y = i32::MAX;
+        let mut max_x = -1;
+        let mut max_y = -1;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                if frame.bytes()[(y as usize * 320 + x as usize) * 2] != 0 {
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        (max_x >= min_x).then_some((min_x, min_y, max_x, max_y))
+    }
+
+    #[test]
+    fn fallback_headers_stay_in_their_panes() {
+        let mut layer = TextLayer::fallback();
+        let mut frame = Frame::new();
+        layer.draw_head(&mut frame, 0, "C P U", "53%", 12, 12, 32, true);
+        let left = ink_bounds(&frame, 0, 0, 160, 60).expect("CPU header ink missing");
+        assert!(left.0 >= 12, "CPU label starts at {}", left.0);
+        assert!(left.2 < 160, "CPU header leaked into GPU pane at {}", left.2);
+        assert!(ink_bounds(&frame, 160, 0, 320, 60).is_none());
+
+        let mut gpu = TextLayer::fallback();
+        gpu.draw_head(&mut frame, 1, "G P U", "44%", 12, 12, 32, true);
+        let right = ink_bounds(&frame, 160, 0, 320, 60).expect("GPU header ink missing");
+        assert!(right.0 >= 160, "GPU header leaked into CPU pane at {}", right.0);
+        assert!(right.2 <= 320 - 12, "GPU load not right-aligned");
+        // Both rows sit in the header band.
+        assert_eq!(left.1, 20);
+        assert_eq!(right.1, 20);
+        assert_eq!(ink_bounds(&frame, 0, 0, 160, 60), Some(left));
+    }
+
+    #[test]
+    fn fallback_temperature_respects_size_baseline_and_area() {
+        let mut layer = TextLayer::fallback();
+        let mut frame = Frame::new();
+        layer.draw_temp(&mut frame, 0, Some(85), 92.0, 154, 12, 136, true, false, 6.0, false);
+        let bounds = ink_bounds(&frame, 0, 0, 320, 192).expect("temperature ink missing");
+        assert!(bounds.0 >= 12 && bounds.2 < 160, "temperature outside CPU area");
+        assert!(bounds.1 >= 80, "temperature drawn too high: {}", bounds.1);
+        assert!(bounds.3 <= 156, "temperature below baseline: {}", bounds.3);
+        let height = bounds.3 - bounds.1 + 1;
+
+        // The bitmap scale follows the requested size instead of a fixed
+        // scale 3 (which would be a 21 px glyph).
+        assert!(height > 30, "fallback temperature scale ignored size: {height} px");
+
+        let mut compact = Frame::new();
+        layer.draw_temp(&mut compact, 0, Some(85), 72.0, 154, 12, 136, true, false, 6.0, false);
+        let compact_bounds = ink_bounds(&compact, 0, 0, 320, 192).expect("compact ink missing");
+        let compact_height = compact_bounds.3 - compact_bounds.1 + 1;
+        assert!(compact_height < height, "smaller size did not shrink temp");
+
+        // The unit is emitted and bottom-aligned when requested; the digit
+        // block fits the area with the unit included.
+        let layout = fallback_temp_layout(&FallbackTempSpec {
+            text: "85",
+            has_unit: true,
+            size: 92.0,
+            baseline: 154,
+            area_x: 12,
+            area_w: 136,
+            gap: 6.0,
+            unit_bottom: true,
+        });
+        let (unit_x, unit_top) = layout.unit.expect("unit placement");
+        let unit_height = 7 * layout.unit_scale;
+        let digit_bottom = layout.digit_top + 7 * layout.digit_scale - 1;
+        assert_eq!(unit_top + unit_height - 1, digit_bottom);
+        assert!(unit_x > layout.digit_x);
+        assert!(unit_x + Frame::text_width("°C", layout.unit_scale) <= 12 + 136);
+    }
+
+    #[test]
+    fn fallback_ram_band_stays_inside_band() {
+        let mut layer = TextLayer::fallback();
+        let mut frame = Frame::new();
+        layer.draw_ram_band(&mut frame, 38, false, false, false);
+        let text = ink_bounds(&frame, 0, RAM_Y, 144, 240).expect("RAM text missing");
+        assert!(text.1 >= RAM_Y, "RAM text above band: {}", text.1);
+        assert!(text.3 < 240, "RAM text below panel: {}", text.3);
+        assert!(text.2 < 144, "RAM percentage crossed segment bar");
+        // The fallback labels are centered around the segment midpoint.
+        let center = (text.1 + text.3) / 2;
+        assert!((center - (RAM_Y + 13 + 11)).abs() <= 2, "RAM text center {center}");
     }
 
     #[test]

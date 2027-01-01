@@ -13,12 +13,17 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 use windows_sys::Win32::Foundation::SYSTEMTIME;
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 const LEGACY_TEMP_LOG_NAMES: [&str; 2] = ["install.log", "crash.log"];
 const STALE_ARTIFACT_AGE: Duration = Duration::from_secs(10 * 60);
+
+/// Set by uninstall / the detached `--cleanup` helper. Once disabled, this
+/// process must not create or write any log file or sweep temp files again.
+static DISABLED: AtomicBool = AtomicBool::new(false);
 
 fn local_app_data() -> Option<PathBuf> {
     if let Some(value) = std::env::var_os("LOCALAPPDATA") {
@@ -51,9 +56,25 @@ pub fn crash_log_path() -> PathBuf {
     directory().join("crash.log")
 }
 
+/// Flushes pending log output and disables all further file logging in this
+/// process. Each append writes synchronously and closes its handle, so
+/// publishing the flag is the flush barrier. Used before uninstall removes
+/// logs and starts the detached `--cleanup` helper, and at the helper's
+/// startup, so neither process can recreate logs or `%TEMP%\KELV` afterward.
+pub fn disable_and_flush() {
+    DISABLED.store(true, Ordering::SeqCst);
+}
+
+fn logging_disabled() -> bool {
+    DISABLED.load(Ordering::SeqCst)
+}
+
 /// Migrates pre-0.4.0 temp logs into LocalAppData, sweeps stale transient
 /// artifacts left by aborted runs, and leaves the temp directory clean.
 pub fn prepare() {
+    if logging_disabled() {
+        return;
+    }
     let temp = temp_directory();
     let logs = directory();
     for name in LEGACY_TEMP_LOG_NAMES {
@@ -62,10 +83,26 @@ pub fn prepare() {
     cleanup_stale_temp_artifacts();
 }
 
-/// Best-effort final sweep when the process exits normally.
-pub fn finish_cleanup() {
+/// Sweeps stale transient artifacts and removes the empty `%TEMP%\KELV`
+/// directory. This is the non-logging exit sweep used by the `--cleanup`
+/// helper after logging has been disabled.
+pub fn sweep_temp_artifacts() {
     cleanup_stale_temp_artifacts();
     cleanup_empty_temp_directory();
+}
+
+/// Best-effort final sweep when the process exits normally. A disabled logger
+/// (uninstall in progress) must not touch `%TEMP%\KELV` again.
+pub fn finish_cleanup() {
+    finish_cleanup_at(logging_disabled(), &temp_directory());
+}
+
+fn finish_cleanup_at(disabled: bool, temp: &Path) {
+    if disabled {
+        return;
+    }
+    cleanup_stale_temp_artifacts_in(temp);
+    let _ = fs::remove_dir(temp);
 }
 
 pub fn cleanup_empty_temp_directory() {
@@ -78,11 +115,15 @@ pub fn remove_log_directory() {
 }
 
 pub fn install(message: &str) {
-    append(&install_log_path(), message);
+    append_if_enabled(logging_disabled(), &install_log_path(), message);
 }
 
 pub fn crash(kind: &str, detail: &str) {
-    append(&crash_log_path(), &format!("{kind}: {detail}"));
+    append_if_enabled(
+        logging_disabled(),
+        &crash_log_path(),
+        &format!("{kind}: {detail}"),
+    );
 }
 
 /// Installs a panic hook that records panics before the release profile's
@@ -156,7 +197,11 @@ fn is_temp_artifact(name: &str) -> bool {
 }
 
 fn cleanup_stale_temp_artifacts() {
-    let Ok(entries) = fs::read_dir(temp_directory()) else {
+    cleanup_stale_temp_artifacts_in(&temp_directory());
+}
+
+fn cleanup_stale_temp_artifacts_in(root: &Path) {
+    let Ok(entries) = fs::read_dir(root) else {
         return;
     };
     for entry in entries.flatten() {
@@ -181,6 +226,12 @@ fn cleanup_stale_temp_artifacts() {
         if stale {
             let _ = fs::remove_file(entry.path());
         }
+    }
+}
+
+fn append_if_enabled(disabled: bool, path: &Path, line: &str) {
+    if !disabled {
+        append(path, line);
     }
 }
 
@@ -209,6 +260,56 @@ fn timestamp() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    static DISABLE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    struct DisableGuard {
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl DisableGuard {
+        fn new() -> Self {
+            let lock = DISABLE_TEST_LOCK
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            disable_and_flush();
+            Self { _lock: lock }
+        }
+    }
+
+    impl Drop for DisableGuard {
+        fn drop(&mut self) {
+            DISABLED.store(false, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn disabled_logging_prevents_cleanup_and_log_recreation() {
+        let _guard = DisableGuard::new();
+        let root =
+            std::env::temp_dir().join(format!("KELV-disabled-logtest-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("create disabled-log test root");
+
+        let disabled = logging_disabled();
+        let log = root.join("logs").join("install.log");
+        append_if_enabled(disabled, &log, "must not be written");
+        finish_cleanup_at(disabled, &root);
+
+        assert!(disabled, "disable_and_flush must disable logging");
+        assert!(
+            !root.join("logs").exists(),
+            "disabled logging must not recreate the log directory"
+        );
+        assert!(root.exists(), "disabled finish_cleanup must be a no-op");
+
+        finish_cleanup_at(false, &root);
+        assert!(
+            !root.exists(),
+            "enabled finish_cleanup removes the empty temp directory"
+        );
+    }
 
     #[test]
     fn append_writes_timestamped_lines() {

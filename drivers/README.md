@@ -36,6 +36,11 @@ Both modules are unmodified signed binaries from
 The full LGPL-2.1 license text for both modules is in
 [`PawnIO-Modules-COPYING.txt`](PawnIO-Modules-COPYING.txt).
 
+KELV redistributes these binaries unmodified under LGPL-2.1-or-later; the
+upstream sources and the full license text are linked above. At runtime every
+loaded copy is verified against the pinned SHA-256 hashes below, so a modified
+copy is not loaded. KELV does not provide a user-supplied module override.
+
 * **PawnIO driver (`PawnIO_setup.exe`)** — developed by `namazso`, licensed
   under **GPL-2.0-or-later** with a linking exception for independent
   programs communicating solely via `DeviceIoControl`. KELV neither bundles
@@ -43,7 +48,7 @@ The full LGPL-2.1 license text for both modules is in
   `DeviceIoControl` on `\\?\GLOBALROOT\Device\PawnIO`.
   * Setup repo: `https://github.com/namazso/PawnIO.Setup`
 
-## Runtime behavior and LGPL-2.1 module loading
+## Runtime behavior and module integrity
 
 CPU support is hardware-gated with CPUID before any driver or module is
 touched. When CPU temperature support is enabled (no `KELV_NO_CPU` truthy
@@ -55,25 +60,36 @@ value and no `--no-cpu`):
 2. On a supported CPU, KELV tries to open an existing
    `\\?\GLOBALROOT\Device\PawnIO` device (falling back to `\\.\PawnIO` or
    starting an already-installed `PawnIO` service if stopped).
-3. During `--install` / auto-deploy or tray startup, if PawnIO is not
-   installed yet and the process is elevated:
-   * it downloads `PawnIO_setup.exe` over HTTPS from
+3. During deploy (no-argument `kelv` auto-deploy and `--install`), if PawnIO
+   is not installed yet on a supported CPU, KELV:
+   * downloads `PawnIO_setup.exe` over HTTPS from
      `https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe`
      (WinHTTP with HTTPS-only redirect policy);
    * verifies the Authenticode trust chain with `WinVerifyTrust` and checks
      that the leaf signing certificate belongs to `namazso`;
    * runs `PawnIO_setup.exe -install -silent` hidden and deletes the
      temporary installer file afterward.
+   These steps require an elevated process: the release manifest requests
+   administrator, while an unelevated run records a warning and leaves CPU
+   showing `--` until PawnIO is installed by an elevated run or manually.
+   The installed tray retries the same verified install once at startup if
+   the driver is still missing (for example after a reboot-required or
+   interrupted install). If PawnIO is already installed, nothing is
+   downloaded.
 4. `--self-test` and `--benchmark` are strictly read-only and never
    download or install PawnIO (or extract a module to disk).
 5. KELV loads only the module matching the CPU:
    * AMD: `AMDFamily17.bin` from
-     `%LOCALAPPDATA%\KELV\modules\AMDFamily17.bin` if present on disk, so
-     users can replace the LGPL-2.1 module per Section 6; otherwise the
-     bundled copy is extracted there during install/tray launch.
-   * Intel: `IntelMSR.bin` from
-     `%LOCALAPPDATA%\KELV\modules\IntelMSR.bin` with the same on-disk
-     override and extract-on-install/tray behavior.
+     `%LOCALAPPDATA%\KELV\modules\AMDFamily17.bin` only when the file is
+     non-empty and its size and SHA-256 match the pinned release binary
+     (the hash in the table above). If the file is missing, empty, truncated,
+     or modified, KELV rejects it and, on a writable load (deploy or tray
+     startup), writes the verified bundled bytes back to that path.
+   * Intel: `IntelMSR.bin` at `%LOCALAPPDATA%\KELV\modules\IntelMSR.bin`
+     with the same size/SHA-256 verification and restore behavior.
+   * KELV has no runtime module override. A locally rebuilt or patched
+     `.bin` is rejected and replaced with the pinned signed module; custom
+     modules must be loaded through PawnIO's own tooling instead of KELV.
    * AMD reads SMN `0x59800` via `ioctl_read_smn`; Intel reads
      `IA32_TEMPERATURE_TARGET` (`0x1A2`) once for TjMax and then
      `IA32_PACKAGE_THERM_STATUS` (`0x1B1`, falling back to
@@ -89,6 +105,9 @@ value and no `--no-cpu`):
 * Set `KELV_NO_CPU=1` before launching (or pass `--no-cpu` with
   `--tray-no-usb`, `--self-test`, or `--benchmark`) to never open or install
   PawnIO and never extract or load either module.
+* To test a locally rebuilt module, use PawnIO's own tooling; KELV will
+  reject a modified `%LOCALAPPDATA%\KELV\modules\*.bin` and restore the
+  bundled verified copy on its next writable load (deploy or tray startup).
 * `--uninstall` removes the `KELV` task, installed exe, logs, and both
   extracted modules (`%LOCALAPPDATA%\KELV\modules\AMDFamily17.bin` and
   `IntelMSR.bin`), and the install folder is deleted after the reboot.

@@ -221,13 +221,17 @@ fn api() -> Option<&'static Api> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-// Label/Value/Unit/RamValue/Used are exercised only by the metric tests.
-#[allow(dead_code)]
 pub enum FontKind {
+    // Metrics-only faces used by the GDI+ metric tests.
+    #[cfg(test)]
     Label = 0,
+    #[cfg(test)]
     Value = 1,
+    #[cfg(test)]
     Unit = 2,
+    #[cfg(test)]
     RamValue = 3,
+    #[cfg(test)]
     Used = 4,
     Header = 5,
     Temp92 = 6,
@@ -270,11 +274,13 @@ impl CachedText {
         }
     }
 
+    /// Test-only: counts ink pixels in the cached mask.
     #[cfg(test)]
     pub fn ink_pixels(&self) -> usize {
         self.bits.iter().filter(|&&bit| bit != 0).count()
     }
 
+    /// Test-only: returns the cached ink bounds `(left, top, width, height)`.
     #[cfg(test)]
     pub fn ink_bounds(&self) -> (i32, i32, i32, i32) {
         (self.left, self.top, self.w, self.h)
@@ -526,8 +532,9 @@ impl TextEngine {
         self.measure_wide(font, &wide)
     }
 
-    /// Measures the tracked-label width: sum of glyph advances + tracking, minus
-    /// the trailing tracking after the last glyph (matches `CreateLabel`).
+    /// Test-only: measures the tracked-label width (sum of glyph advances +
+    /// tracking, minus the trailing tracking after the last glyph; matches
+    /// `CreateLabel`). Runtime tracking is applied character-by-character.
     #[cfg(test)]
     pub fn measure_tracked(&self, text: &str, tracking: f32) -> f32 {
         let mut total = 0.0f32;
@@ -573,8 +580,8 @@ impl TextEngine {
         self.capture()
     }
 
-    /// Renders a tracked label glyph-by-glyph starting at (x, y), matching the
-    /// C# `DrawCenteredLabel` / `DrawLeftLabel` loop.
+    /// Test-only: renders a tracked label glyph-by-glyph starting at (x, y),
+    /// matching the C# `DrawCenteredLabel` / `DrawLeftLabel` loop.
     #[cfg(test)]
     pub fn render_tracked_at(
         &mut self,

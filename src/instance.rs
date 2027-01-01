@@ -47,19 +47,32 @@ impl Drop for SingleInstance {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_MUTEX_ID: AtomicU64 = AtomicU64::new(0);
+
+    fn test_mutex_name() -> String {
+        format!(
+            "KELV-test-{}-{}",
+            std::process::id(),
+            NEXT_MUTEX_ID.fetch_add(1, Ordering::Relaxed)
+        )
+    }
 
     #[test]
     fn second_acquisition_is_rejected_until_first_is_dropped() {
-        let name = format!("KELV-test-{}", std::process::id());
+        let name = test_mutex_name();
+        // Each handle is owned by a `SingleInstance`, whose Drop closes it.
+        // Locals keep the guards (and their mutex handles) alive until the
+        // explicit drops below; unwinding also closes them via Drop.
         let first = SingleInstance::acquire(&name)
             .expect("mutex creation")
             .expect("first instance");
-        assert!(SingleInstance::acquire(&name)
-            .expect("second mutex creation")
-            .is_none());
+        let second = SingleInstance::acquire(&name).expect("second mutex creation");
+        assert!(second.is_none());
         drop(first);
-        assert!(SingleInstance::acquire(&name)
-            .expect("third mutex creation")
-            .is_some());
+        let third = SingleInstance::acquire(&name).expect("third mutex creation");
+        assert!(third.is_some());
+        drop(third);
     }
 }

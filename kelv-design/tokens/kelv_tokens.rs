@@ -165,12 +165,12 @@ pub const EDGE_TEMP_C_EXAMPLE: u32 = 100;
 pub const EDGE_LOAD_PCT_EXAMPLE: u32 = 100;
 pub const EDGE_RAM_PCT_EXAMPLE: u32 = 98;
 
-// Per-sensor configurable thermal alert thresholds (defaults match kelv).
+// Unified thermal alert thresholds (shared by CPU and GPU in kelv).
 // RAM does not trigger thermal warning/critical alerts.
-pub const CPU_WARN_C_DEFAULT: f32 = 75.0;
-pub const CPU_CRITICAL_C_DEFAULT: f32 = 85.0;
-pub const GPU_WARN_C_DEFAULT: f32 = 78.0;
-pub const GPU_CRITICAL_C_DEFAULT: f32 = 86.0;
+pub const CPU_WARN_C_DEFAULT: f32 = 80.0;
+pub const CPU_CRITICAL_C_DEFAULT: f32 = 95.0;
+pub const GPU_WARN_C_DEFAULT: f32 = 80.0;
+pub const GPU_CRITICAL_C_DEFAULT: f32 = 95.0;
 
 pub const WARN_CHECKER_FRAME: u32 = 12; // 3 x 4 px checker blocks
 pub const WARN_TAG: u32 = LABEL_FLOOR;

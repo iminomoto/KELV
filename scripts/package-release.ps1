@@ -258,23 +258,45 @@ function Get-LegacyBrandToken {
     return $legacyToken
 }
 
+# Directories excluded from the brand-guard walk. Kept in sync with .gitignore
+# so local tool checkouts (mingit, skills) are never traversed.
+$excludedScanDirectories = @('.git', 'target', 'dist', 'soak', 'mingit', 'skills')
+$excludedScanExtensions = @('.ico', '.bin', '.png', '.rgb565', '.exe', '.zip', '.pdb')
+
+function Get-BrandGuardFiles {
+    param([string]$Root)
+    $pending = New-Object System.Collections.Generic.Stack[string]
+    $pending.Push($Root)
+    while ($pending.Count -gt 0) {
+        $current = $pending.Pop()
+        foreach ($directory in [System.IO.Directory]::GetDirectories($current)) {
+            $name = [System.IO.Path]::GetFileName($directory)
+            if ($excludedScanDirectories -notcontains $name) {
+                $pending.Push($directory)
+            }
+        }
+        foreach ($file in [System.IO.Directory]::GetFiles($current)) {
+            $extension = [System.IO.Path]::GetExtension($file).ToLowerInvariant()
+            if ($excludedScanExtensions -notcontains $extension) {
+                $file
+            }
+        }
+    }
+}
+
 function Assert-NoLegacyBrand {
     param([string]$Root = $ProjectRoot)
     $ErrorActionPreference = 'Stop'
-    $all = Get-ChildItem -LiteralPath $Root -Recurse -File -Force
-    $textFiles = @($all | Where-Object {
-        ($_.FullName -notmatch '\\(target|dist|soak|\.git)\\' ) -and
-        ($_.Extension -notin '.ico','.bin','.png','.rgb565','.exe','.zip','.pdb')
-    })
+    $textFiles = @(Get-BrandGuardFiles -Root $Root)
     $bad = @()
     foreach ($f in $textFiles) {
-        $text = [IO.File]::ReadAllText($f.FullName)
+        $text = [IO.File]::ReadAllText($f)
         if ($text.IndexOf($legacyToken, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-            $bad += $f.FullName
+            $bad += $f
         }
     }
     if ($bad.Count -gt 0) {
-        throw ("Retired brand token found:`n  " + ($bad | Select-Object -Unique -join "`n  "))
+        throw ("Retired brand token found:`n  " + (($bad | Select-Object -Unique) -join "`n  "))
     }
     Write-Host ("text scan: {0} files OK" -f $textFiles.Count)
 }

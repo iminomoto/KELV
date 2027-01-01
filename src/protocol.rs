@@ -40,6 +40,8 @@ pub fn command_packet(payload: &[u8]) -> Vec<u8> {
 }
 
 /// Firmware ZEN screen command. The integer part is what the panel displays.
+/// Exercised by `--self-test` and protocol unit tests (the tray renders the
+/// Zen view in software without sending this command).
 pub fn zen_packet(degrees: f32) -> Vec<u8> {
     let degrees = if degrees.is_finite() {
         degrees.max(0.0)

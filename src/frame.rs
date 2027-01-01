@@ -32,27 +32,55 @@ impl Frame {
         self.offset_y = y;
     }
 
+    /// Width in pixels of a fallback-font string at `scale` (5×7 glyphs with
+    /// one blank column between characters, no trailing blank column).
+    pub fn text_width(text: &str, scale: i32) -> i32 {
+        let count = text.chars().count() as i32;
+        if count == 0 {
+            0
+        } else {
+            count * 6 * scale - scale
+        }
+    }
+
     /// Seals the panel edges after a 1 px burn-in shift: the un-shifted edge
     /// row/column that `pixel()` clipping left clear is filled from the
     /// nearest interior pixel, so full-bleed halves (and checker frames)
-    /// never show a 1 px seam. Rows are copied first, then columns, so the
-    /// corners take the diagonal interior pixel.
+    /// never show a 1 px seam. With no shift the frame is left untouched.
+    /// Interior edge rows are copied first, interior edge columns second, and
+    /// each corner is then set explicitly from its diagonal interior pixel so
+    /// the two passes never race over corner content.
     pub fn seal_edges(&mut self) {
-        for x in 0..WIDTH {
-            let top = (x * 2, x * 2 + 1);
-            let bottom = ((HEIGHT - 2) * WIDTH + x) * 2;
-            self.bytes[top.0] = self.bytes[WIDTH * 2 + x * 2];
-            self.bytes[top.1] = self.bytes[WIDTH * 2 + x * 2 + 1];
-            self.bytes[bottom] = self.bytes[(HEIGHT - 3) * WIDTH * 2 + x * 2];
-            self.bytes[bottom + 1] = self.bytes[(HEIGHT - 3) * WIDTH * 2 + x * 2 + 1];
+        if self.offset_x == 0 && self.offset_y == 0 {
+            return;
         }
-        for y in 0..HEIGHT {
+        for x in 1..WIDTH - 1 {
+            let top = x * 2;
+            let bottom = ((HEIGHT - 1) * WIDTH + x) * 2;
+            self.bytes[top] = self.bytes[WIDTH * 2 + x * 2];
+            self.bytes[top + 1] = self.bytes[WIDTH * 2 + x * 2 + 1];
+            self.bytes[bottom] = self.bytes[((HEIGHT - 2) * WIDTH + x) * 2];
+            self.bytes[bottom + 1] = self.bytes[((HEIGHT - 2) * WIDTH + x) * 2 + 1];
+        }
+        for y in 1..HEIGHT - 1 {
             let left = (y * WIDTH) * 2;
             let right = (y * WIDTH + WIDTH - 1) * 2;
             self.bytes[left] = self.bytes[(y * WIDTH + 1) * 2];
             self.bytes[left + 1] = self.bytes[(y * WIDTH + 1) * 2 + 1];
             self.bytes[right] = self.bytes[(y * WIDTH + WIDTH - 2) * 2];
             self.bytes[right + 1] = self.bytes[(y * WIDTH + WIDTH - 2) * 2 + 1];
+        }
+        let corners = [
+            (0, 0, 1, 1),
+            (WIDTH - 1, 0, WIDTH - 2, 1),
+            (0, HEIGHT - 1, 1, HEIGHT - 2),
+            (WIDTH - 1, HEIGHT - 1, WIDTH - 2, HEIGHT - 2),
+        ];
+        for (x, y, source_x, source_y) in corners {
+            let target = (y * WIDTH + x) * 2;
+            let source = (source_y * WIDTH + source_x) * 2;
+            self.bytes[target] = self.bytes[source];
+            self.bytes[target + 1] = self.bytes[source + 1];
         }
     }
 
@@ -100,7 +128,8 @@ impl Frame {
         }
     }
 
-    /// Fallback 5×7 bitmap text, used only if GDI+ text is unavailable.
+    /// Fallback 5×7 bitmap text, used only when GDI+ text is unavailable
+    /// (tests and degraded hosts without `gdiplus.dll`).
     pub fn text(&mut self, x: i32, y: i32, text: &str, scale: i32, white: bool) {
         let mut px = x;
         for character in text.chars() {
@@ -122,8 +151,9 @@ impl Frame {
         }
     }
 
+    /// Fallback centered bitmap text, used only when GDI+ text is unavailable.
     pub fn centered_text(&mut self, cx: i32, y: i32, text: &str, scale: i32, white: bool) {
-        let width = text.chars().count() as i32 * 6 * scale - scale;
+        let width = Self::text_width(text, scale);
         self.text(cx - width / 2, y, text, scale, white);
     }
 
@@ -187,5 +217,124 @@ fn glyph(character: char) -> [u8; 7] {
         ':' => [0x00,0x0C,0x0C,0x00,0x0C,0x0C,0x00],
         ' ' => [0; 7],
         _ => [0x0E,0x11,0x01,0x02,0x04,0x00,0x04],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn set_pattern(frame: &mut Frame) {
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                let index = (y * WIDTH + x) * 2;
+                let value = ((x * 3 + y * 5) & 0xFE) as u8;
+                frame.bytes[index] = value;
+                frame.bytes[index + 1] = value;
+            }
+        }
+    }
+
+    fn value(frame: &Frame, x: usize, y: usize) -> u8 {
+        frame.bytes[(y * WIDTH + x) * 2]
+    }
+
+    #[test]
+    fn seal_edges_does_nothing_without_shift() {
+        let mut frame = Frame::new();
+        set_pattern(&mut frame);
+        let before = frame.bytes().to_vec();
+        frame.set_offset(0, 0);
+        frame.seal_edges();
+        assert_eq!(frame.bytes(), before.as_slice());
+        // Specifically the bottom rows (including HEIGHT - 2) stay intact.
+        for x in 0..WIDTH {
+            assert_eq!(
+                value(&frame, x, HEIGHT - 2),
+                before[((HEIGHT - 2) * WIDTH + x) * 2]
+            );
+            assert_eq!(
+                value(&frame, x, HEIGHT - 1),
+                before[((HEIGHT - 1) * WIDTH + x) * 2]
+            );
+        }
+    }
+
+    #[test]
+    fn seal_edges_copies_nearest_interior_rows_and_columns() {
+        let mut frame = Frame::new();
+        set_pattern(&mut frame);
+        let original = frame.bytes().to_vec();
+        frame.set_offset(1, 1);
+        frame.seal_edges();
+
+        for x in 1..WIDTH - 1 {
+            // Top edge comes from row 1; bottom edge from row HEIGHT - 2.
+            assert_eq!(value(&frame, x, 0), original[(WIDTH + x) * 2]);
+            assert_eq!(
+                value(&frame, x, HEIGHT - 1),
+                original[((HEIGHT - 2) * WIDTH + x) * 2]
+            );
+        }
+        for y in 1..HEIGHT - 1 {
+            // Left edge comes from column 1; right edge from column WIDTH - 2.
+            assert_eq!(value(&frame, 0, y), original[(y * WIDTH + 1) * 2]);
+            assert_eq!(
+                value(&frame, WIDTH - 1, y),
+                original[(y * WIDTH + WIDTH - 2) * 2]
+            );
+        }
+        // Corners deterministically take the diagonal interior pixel.
+        let corners = [
+            (0, 0, 1, 1),
+            (WIDTH - 1, 0, WIDTH - 2, 1),
+            (0, HEIGHT - 1, 1, HEIGHT - 2),
+            (WIDTH - 1, HEIGHT - 1, WIDTH - 2, HEIGHT - 2),
+        ];
+        for (x, y, source_x, source_y) in corners {
+            assert_eq!(
+                value(&frame, x, y),
+                original[(source_y * WIDTH + source_x) * 2],
+                "corner ({x}, {y}) should come from diagonal ({source_x}, {source_y})"
+            );
+        }
+        // Both RGB565 bytes are copied for the edges.
+        for x in 1..WIDTH - 1 {
+            let top = x * 2;
+            assert_eq!(
+                &frame.bytes()[top..top + 2],
+                &original[WIDTH * 2 + x * 2..WIDTH * 2 + x * 2 + 2]
+            );
+        }
+        // Interior pixels are untouched.
+        for y in 1..HEIGHT - 1 {
+            for x in 1..WIDTH - 1 {
+                assert_eq!(
+                    value(&frame, x, y),
+                    original[(y * WIDTH + x) * 2],
+                    "interior ({x}, {y}) modified"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn seal_edges_uses_row_above_bottom_not_third_from_bottom() {
+        let mut frame = Frame::new();
+        // Row HEIGHT - 3 is patterned differently from row HEIGHT - 2 so a
+        // wrong source row would be caught immediately.
+        for x in 0..WIDTH {
+            let index = ((HEIGHT - 3) * WIDTH + x) * 2;
+            frame.bytes[index] = 0x11;
+            frame.bytes[index + 1] = 0x11;
+            let index = ((HEIGHT - 2) * WIDTH + x) * 2;
+            frame.bytes[index] = 0xEE;
+            frame.bytes[index + 1] = 0xEE;
+        }
+        frame.set_offset(0, 1);
+        frame.seal_edges();
+        for x in 1..WIDTH - 1 {
+            assert_eq!(value(&frame, x, HEIGHT - 1), 0xEE);
+        }
     }
 }

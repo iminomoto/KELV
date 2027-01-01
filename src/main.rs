@@ -34,24 +34,47 @@ use app::Control;
 use renderer::Dashboard;
 use sensors::{CpuProvider, Sensors, Snapshot};
 
+#[cfg(test)]
+mod test_support {
+    /// Live hardware tests share global provider state (NVAPI registers one
+    /// process-wide utilization callback). Hold this guard for the whole test
+    /// so parallel test threads cannot unregister or clear each other's
+    /// callback state; it also serializes live tests with offline ones.
+    pub fn hardware_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
 fn main() {
     console::attach_output();
-    logging::prepare();
-    logging::install_panic_hook();
-    let code = run();
-    logging::finish_cleanup();
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let cleanup_mode = arguments.first().map(String::as_str) == Some("--cleanup");
+    if cleanup_mode {
+        // The detached uninstall helper must not initialize logging, create
+        // %TEMP%\KELV, or write a log file after its cleanup pass.
+        logging::disable_and_flush();
+    } else {
+        logging::prepare();
+        logging::install_panic_hook();
+    }
+    let code = run(arguments);
+    if cleanup_mode {
+        logging::sweep_temp_artifacts();
+    } else {
+        logging::finish_cleanup();
+    }
     if code != 0 {
         std::process::exit(code);
     }
 }
 
-fn run() -> i32 {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
+fn run(arguments: Vec<String>) -> i32 {
     match arguments.first().map(String::as_str) {
         None => {
             if deploy::should_auto_deploy() {
                 run_deploy(
-                    false,
+                    true,
                     cpu_driver_enabled(&arguments),
                     gpu_driver_enabled(&arguments),
                 )
@@ -255,6 +278,7 @@ fn run_tray_app(usb_enabled: bool, cpu_enabled: bool, gpu_enabled: bool) -> i32 
     control.exit();
     let worker = worker.join();
     console::shutdown_complete();
+    console::uninstall();
     if worker.is_err() {
         logging::crash("worker", "stream worker panicked");
         eprintln!("stream worker panicked");
@@ -362,9 +386,13 @@ fn self_test(cpu_enabled: bool, gpu_enabled: bool) -> i32 {
             .all(|pixel| pixel[0] == pixel[1] && (pixel[0] == 0 || pixel[0] == 0xFF));
     report("critical-state renderer", critical_strict, &mut failures);
 
-    match usb::find_device_path() {
-        Some(path) => println!("  LM360 interface: present\n    {path}\n    (not opened)"),
-        None => println!("  LM360 interface: not found (non-fatal for off-hardware tests)"),
+    match usb::try_find_device_path() {
+        Ok(Some(path)) => println!("  LM360 interface: present\n    {path}\n    (not opened)"),
+        Ok(None) => println!("  LM360 interface: not found (non-fatal for off-hardware tests)"),
+        Err(error) => {
+            println!("  LM360 interface: enumeration failed: {error}");
+            report("LM360 interface enumeration", false, &mut failures);
+        }
     }
 
     println!();
@@ -465,10 +493,11 @@ fn print_help() {
             "kelv {}\n",
             "\n",
             "Usage:\n",
-            "  kelv                 Install/update to %LOCALAPPDATA%\\KELV\\app, silently\n",
+            "  kelv                 Install/update to %LOCALAPPDATA%\\KELV\\app, deploy-time\n",
             "                             install PawnIO if missing on a supported AMD/Intel CPU,\n",
             "                             and start tray + stream\n",
-            "  kelv --install       Install/update explicitly (stops a running installed copy)\n",
+            "  kelv --install       Install/update explicitly (stops a running installed copy;\n",
+            "                             installs PawnIO during deploy if missing)\n",
             "  kelv --uninstall     Remove the KELV boot task and installed copy\n",
             "  kelv --tray-no-usb   Start tray/render loop without opening USB\n",
             "  kelv --tray-no-usb --no-cpu\n",
@@ -501,8 +530,10 @@ fn print_help() {
             "(MSR) are supported. One GPU provider is selected per start: NVIDIA discrete -> AMD\n",
             "discrete -> Intel iGPU -> AMD iGPU. Unsupported or unavailable hardware shows \"--\"\n",
             "without affecting other sensors/tray/panel. CPU temperature uses the signed PawnIO\n",
-            "driver (auto-installed silently via official PawnIO_setup.exe when missing during\n",
-            "install/tray launch) with only the matching LGPL-2.1 module (AMDFamily17 or IntelMSR).\n",
+            "driver (installed silently via official PawnIO_setup.exe during deploy/install on a\n",
+            "supported CPU, and retried once at installed-tray startup if still missing) with only\n",
+            "the matching LGPL-2.1 module (AMDFamily17 or IntelMSR). That module is verified\n",
+            "against its pinned SHA-256 on every load; user-supplied copies are not loaded.\n",
             "GPU vendor DLLs are loaded only when selected; they are not bundled and add no\n",
             "kernel driver or service. See drivers/README.md.\n",
             "Logs: %LOCALAPPDATA%\\KELV\\logs\\install.log and crash.log\n",
